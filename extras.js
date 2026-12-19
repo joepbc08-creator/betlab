@@ -194,7 +194,7 @@ function tipHTML(t,i){
       :t.edge>-0.08?`<span class="muted">Model roughly agrees: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`
       :`<span class="neg">Model is less keen: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`)
     :mt.covered?`<span class="muted">Model checked ${mt.covered} of ${mt.of} legs${t.partEdge!=null?`: ${t.partEdge>0?'<span class="pos">likes them</span>':'less keen on them'} (${t.partEdge>0?'+':''}${(t.partEdge*100).toFixed(0)}%)`:''}</span>`:`<span class="muted">Not covered by the model (league or market not modelled)</span>`;
-  return `<div class="builder"><div class="hd">${t.p!=null?diffPill(t.p):''}<b>${esc(t.title)}</b><span class="grow"></span>
+  return `<div class="builder"><div class="hd">${t.full?diffPill(t.model.p):'<span class="tag" title="The model could not check this tip, so no chance is shown">NOT CHECKED</span>'}<b>${esc(t.title)}</b><span class="grow"></span>
     <b>${t.odds?odd(t.odds):''}</b>${t.bookie?`<span class="muted small">${esc(t.bookie)}</span>`:''}</div>
     <div class="small muted">${esc(t.src)}${t.expert?' · '+esc(t.expert):''} · ${esc(t.kind)}${t.start?' · '+fmtTime(Date.parse(t.start)/1000):''}${t.confidence?` · confidence ${t.confidence}/3`:''}${t.backers>1?` · <b class="pos">backed by ${t.backers} tipsters</b>`:''}</div>
     ${t.narrative?`<div class="small" style="margin:6px 0">${esc(t.narrative)}</div>`:''}
@@ -358,6 +358,84 @@ function booksHTML(fx){
   return out;
 }
 
+/* ============================== BETLAB'S OWN BETS (record kept on GitHub) ============================== */
+let ledger=null,ledgerErr=null,ledgerAt=0,recF='all';const recLive={};
+async function loadLedger(){
+  if(ledger&&Date.now()-ledgerAt<5*60e3)return;
+  try{const r=await fetch(dataBase()+'ledger.json?t='+Math.floor(Date.now()/3e5),{cache:'no-store'});
+    if(r.status===404){ledger={picks:[],days:{}};ledgerErr=null}else if(!r.ok)throw new Error('HTTP '+r.status);else{ledger=await r.json();ledgerErr=null}ledgerAt=Date.now()}
+  catch(e){ledgerErr=String(e.message||e)}
+}
+// in-play state for today's open football picks (the record itself is settled on GitHub)
+async function recLiveStates(open){
+  const ids=[...new Set(open.filter(p=>p.sport==='football'&&p.ts<Date.now()/1000).map(p=>p.leg.eventId))];
+  await Promise.all(ids.map(async id=>{try{const d=await matchDetail(id,true);if(d)liveInfo[id]={...d,t:d.ev.status?.type,o:actualOutcome(d.ev,d.st,d.ln),at:Date.now()}}catch(e){}}));
+  for(const p of open)recLive[p.id]=p.sport==='racing'?raceLegState(p.leg):legState(p.leg);
+}
+function copyPick(id){const p=ledger.picks.find(x=>x.id===id);if(!p)return;
+  if(bets.some(b=>b.copyOf===id)){toast('Already in My bets');return}
+  addBet({legs:[{...p.leg}],odds:p.odds,stake:p.stake||5,kind:'single',source:'copied',copyOf:id});toast('Copied to My bets at £'+(p.stake||5))}
+function copyToday(){const t=(ledger?.picks||[]).filter(p=>p.status==='pending'&&p.ts>Date.now()/1000);let n=0;
+  for(const p of t)if(!bets.some(b=>b.copyOf===p.id)){addBet({legs:[{...p.leg}],odds:p.odds,stake:p.stake||5,kind:'single',source:'copied',copyOf:p.id});n++}
+  toast(n?`${n} bet${n>1?'s':''} copied to My bets`:'Nothing new to copy')}
+async function renderRecord(){
+  const el=$('#s-record');
+  if(!ledger){el.innerHTML='<div class="card">Loading BetLab\'s bets…</div>';await loadLedger()}
+  if(!ledger){el.innerHTML=`<div class="card banner">Couldn't load the record (${esc(ledgerErr||'')}). Try again in a minute.</div>`;return}
+  const all=ledger.picks.filter(p=>recF==='all'||p.sport===recF).sort((a,b)=>a.ts-b.ts);
+  const done=all.filter(p=>['won','lost'].includes(p.status)),won=done.filter(p=>p.status==='won').length,lost=done.length-won;
+  const stake=ledger.stake||5,staked=done.length*stake,profit=done.reduce((s,p)=>s+(p.pl??0),0);
+  const open=all.filter(p=>!['won','lost','void'].includes(p.status));
+  const avgOdds=done.length?done.reduce((s,p)=>s+p.odds,0)/done.length:null;
+  // streaks and the running total, in settle order
+  let run=0,ys=[0],cur=0,curK='',best=0;for(const p of done){run+=p.pl;ys.push(run);if(p.status===curK)cur++;else{curK=p.status;cur=1}if(p.status==='won')best=Math.max(best,cur)}
+  const W=700,Hh=150,mx=Math.max(...ys,1),mn=Math.min(...ys,-1),sx=i=>20+i*(W-30)/Math.max(1,ys.length-1),sy=v=>10+(mx-v)/(mx-mn)*(Hh-20);
+  const chart=ys.length>2?`<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:${Hh}px"><line x1="20" x2="${W-10}" y1="${sy(0)}" y2="${sy(0)}" stroke="#2a3342" stroke-dasharray="3 3"/>
+    <polyline fill="none" stroke="${run>=0?'#2ecc71':'#ff5c5c'}" stroke-width="2" points="${ys.map((y,i)=>sx(i)+','+sy(y)).join(' ')}"/>
+    <text x="22" y="${sy(mx)+10}">${money(mx)}</text><text x="22" y="${sy(mn)-2}">${money(mn)}</text><text x="${W-70}" y="${Hh-2}">${done.length} bets</text></svg>`:'';
+  const days={};for(const p of all)(days[p.day]=days[p.day]||[]).push(p);
+  for(const d in ledger.days||{})if(!days[d]&&recF==='all')days[d]=[];
+  const dayList=Object.keys(days).sort().reverse();let cum=0;const cumBy={};for(const d of Object.keys(days).sort()){cum+=days[d].reduce((s,p)=>s+(['won','lost'].includes(p.status)?p.pl:0),0);cumBy[d]=cum}
+  const todayK=new Date().toLocaleDateString('en-CA',{timeZone:'Europe/London'});
+  const todays=(days[todayK]||[]);
+  if(todays.some(p=>!['won','lost','void'].includes(p.status)))recLiveStates(todays.filter(p=>!['won','lost','void'].includes(p.status))).then(()=>{if($('#s-record').classList.contains('on'))paint()});
+  const st=p=>['won','lost','void'].includes(p.status)?p.status:recLive[p.id]&&recLive[p.id]!=='pending'?recLive[p.id]:'pending';
+  const row=p=>`<tr><td class="small muted">${new Date(p.ts*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}</td>
+    <td>${p.sport==='racing'?'🐎 ':'⚽ '}<b>${esc(p.bet)}</b><div class="small muted">${esc(p.match)}${p.league&&p.sport==='football'?' · '+esc(p.league):''}${p.result?' · result '+esc(p.result):''}</div>
+      ${p.why?.length?`<div class="small" style="color:#9cc9ff">${esc(p.why.join(' · '))}</div>`:''}</td>
+    <td class="n"><b>${odd(p.odds)}</b><div class="small muted">${esc(p.book||'')}</div></td><td class="n">${money(p.stake||5)}</td>
+    <td>${pillOf(st(p))}</td><td class="n ${p.pl>0?'pos':p.pl<0?'neg':''}">${p.pl!=null?(p.pl>0?'+':'')+money(p.pl):p.status==='pending'?'<span class="muted small">returns '+money((p.stake||5)*p.odds)+'</span>':''}</td>
+    <td>${p.status==='pending'&&p.ts>Date.now()/1000?`<button class="sm" onclick="copyPick('${esc(p.id).replace(/'/g,'')}')">Copy</button>`:''}</td></tr>`;
+  const paint=()=>{el.innerHTML=`
+  <div class="chips" style="margin-bottom:12px">${[['all','All'],['football','Football'],['racing','Racing']].map(([k,n])=>`<span class="chip ${recF===k?'on':''}" onclick="recF='${k}';renderRecord()">${n}</span>`).join('')}
+    <span class="grow"></span><span class="small muted">Record updated ${ledger.updated?new Date(ledger.updated).toLocaleString():'-'}</span></div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">Profit at £${stake} a bet</div><div class="v ${profit>=0?'pos':'neg'}">${profit>=0?'+':''}${money(profit)}</div></div>
+    <div class="kpi"><div class="l">Won – lost</div><div class="v">${won} – ${lost}</div></div>
+    <div class="kpi"><div class="l">Win %</div><div class="v">${done.length?Math.round(won/done.length*100)+'%':'-'}</div></div>
+    <div class="kpi"><div class="l">Return on stakes</div><div class="v ${profit>=0?'pos':'neg'}">${staked?(profit>=0?'+':'')+(profit/staked*100).toFixed(1)+'%':'-'}</div></div>
+    <div class="kpi"><div class="l">Staked</div><div class="v">${money(staked)}</div></div>
+    <div class="kpi"><div class="l">Average odds</div><div class="v">${avgOdds?avgOdds.toFixed(2):'-'}</div></div>
+    <div class="kpi"><div class="l">Open bets</div><div class="v">${open.length}</div></div>
+    <div class="kpi"><div class="l">Best winning run</div><div class="v">${best||'-'}</div></div>
+  </div>
+  ${chart?`<div class="card">${chart}</div>`:''}
+  <div class="card"><h3>Today's bets <span class="muted small">${todayK}</span>${todays.some(p=>p.status==='pending'&&p.ts>Date.now()/1000)?' <button class="sm" style="float:right" onclick="copyToday()">Copy all to My bets</button>':''}</h3>
+    ${todays.length?`<div class="scroll"><table><tr><th>Time</th><th>Bet</th><th class="n">Odds</th><th class="n">Stake</th><th>Status</th><th class="n">Profit</th><th></th></tr>${todays.map(row).join('')}</table></div>`
+      :`<div class="muted">${ledger.days?.[todayK]?'No bet passed the rules today. No bet is better than a bad bet.':'Today\'s bets are picked automatically from 8am UK time.'}</div>`}</div>
+  <div class="card"><h3>Every day so far</h3>${dayList.length?`<div class="scroll"><table><tr><th>Day</th><th class="n">Bets</th><th class="n">Won</th><th class="n">Lost</th><th class="n">Profit</th><th class="n">Running total</th></tr>
+    ${dayList.map(d=>{const ps=days[d],w=ps.filter(p=>p.status==='won').length,l=ps.filter(p=>p.status==='lost').length,pr=ps.reduce((s,p)=>s+(['won','lost'].includes(p.status)?p.pl:0),0);
+      return `<tr><td>${esc(d)}</td><td class="n">${ps.length}</td><td class="n">${w}</td><td class="n">${l}</td><td class="n ${pr>0?'pos':pr<0?'neg':''}">${pr>0?'+':''}${money(pr)}</td><td class="n ${cumBy[d]>=0?'pos':'neg'}">${money(cumBy[d])}</td></tr>`}).join('')}</table></div>`:'<div class="muted">The record starts with the first day of picks.</div>'}</div>
+  <div class="card"><h3>All bets</h3>${all.length?`<div class="scroll"><table><tr><th>Time</th><th>Bet</th><th class="n">Odds</th><th class="n">Stake</th><th>Status</th><th class="n">Profit</th><th></th></tr>${all.slice().reverse().map(row).join('')}</table></div>`:'<div class="muted">No bets yet.</div>'}</div>
+  <div class="card small muted"><h3>How BetLab picks its own bets</h3><ul>
+    <li>Picked automatically every morning from 8am UK on GitHub, before kick-off, and saved with the time. A pick is never changed or deleted once made. Results are settled automatically from ESPN and Sporting Life.</li>
+    <li><b>Football:</b> only bets with a real bet365 price (as quoted by freesupertips or Andy's Bet Club). BetLab's model must rate the bet better than that price, and it must have landed in at least 3 of the last 5 games (each team, or the player). Odds 1.30 to 6.00, at most 6 a day and 2 per match.</li>
+    <li><b>Racing:</b> up to 3 A-rated horses a day, win only, at the Sporting Life morning price (up to 20/1).</li>
+    <li>£${stake} on every bet. Profit is after stakes. If a price has moved by the time you bet, your own result will differ.</li>
+    <li>Judge it after 100+ bets, not one weekend. A short run can look great or terrible by luck alone.</li></ul></div>`};
+  paint();
+}
+
 /* ============================== DAILY PICKS PAGE ============================== */
 let dailyShowLong=false;
 async function renderDaily(){
@@ -394,6 +472,6 @@ async function renderDaily(){
       <td><button class="sm" onclick="trackHorse(${feed.racing.races.indexOf(r)},'${esc(x.horse).replace(/'/g,'')}',${x.ew})">Track</button></td></tr>`).join('')}</table>`
       :'<div class="muted">No rated runners yet. UK and Irish cards appear each morning.</div>'}</div>`;
 }
-window.onTab=t=>{if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
+window.onTab=t=>{if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
 loadFeed().then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()});
 setInterval(()=>loadFeed(true).then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()}),15*60e3);

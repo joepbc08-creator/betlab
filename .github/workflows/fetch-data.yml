@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/fetch-data.mjs', '.github/workflows/fetch-data.yml']
+    paths: ['scripts/fetch-data.mjs', 'scripts/daily-bets.mjs', '.github/workflows/fetch-data.yml']
 permissions:
   contents: write
 concurrency:
@@ -16,7 +16,7 @@ concurrency:
 jobs:
   fetch:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,6 +24,20 @@ jobs:
           node-version: 20
       - name: Collect data
         run: node scripts/fetch-data.mjs out
+      - name: Keep BetLab's bets record from the data branch
+        run: |
+          git fetch -q --depth=1 origin data
+          git show FETCH_HEAD:ledger.json > out/ledger.json 2>/dev/null || rm -f out/ledger.json
+      - name: Check whether BetLab's bets need picking or settling
+        id: need
+        run: node scripts/daily-bets.mjs out --check
+      - name: Install a headless browser
+        if: steps.need.outputs.run == 'true'
+        run: npm i --no-save --no-package-lock playwright && npx playwright install --with-deps chromium
+      - name: Pick and settle BetLab's bets
+        if: steps.need.outputs.run == 'true'
+        continue-on-error: true
+        run: node scripts/daily-bets.mjs out
       - name: Publish to the data branch
         run: |
           cd out
