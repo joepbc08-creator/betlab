@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>BetLab: Football Stats Betting Research</title>
+<meta name="claude:search" content="Football betting research tool for the Premier League, Championship, LaLiga, Bundesliga and Ligue 1. It projects shots, fouls, corners, cards and saves, builds bet builders and tracks bets live with profit and loss.">
+<meta name="theme-color" content="#0d1117">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="BetLab">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--line:#2a3342;--tx:#e6edf3;--mut:#8b98a9;--acc:#3fb6ff;--win:#2ecc71;--lose:#ff5c5c;--warn:#f5b041;--live:#ff3b6b}
+*{box-sizing:border-box;min-width:0}
+html,body{overflow-x:hidden}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+a{color:var(--acc)}
+header{position:sticky;top:0;z-index:20;background:#0d1117ee;backdrop-filter:blur(6px);border-bottom:1px solid var(--line);padding:10px 16px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.logo{font-weight:800;font-size:18px;letter-spacing:.3px}.logo span{color:var(--acc)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:var(--panel);color:var(--mut);padding:4px 10px;border-radius:999px;cursor:pointer;font-size:12px;user-select:none}
+.chip.on{color:var(--tx);border-color:var(--acc);background:#13314a}
+button{background:var(--acc);color:#04121d;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;font-size:13px}
+button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line);font-weight:600}
+button.sm{padding:3px 8px;font-size:12px;border-radius:6px}
+button:disabled{opacity:.5;cursor:default}
+.grow{flex:1}
+.status{font-size:12px;color:var(--mut)}
+nav{display:flex;gap:4px;padding:8px 16px;border-bottom:1px solid var(--line);overflow-x:auto}
+nav .tab{flex:none;padding:7px 14px;border-radius:8px;cursor:pointer;color:var(--mut);font-weight:600;white-space:nowrap}
+nav .tab.on{background:var(--panel2);color:var(--tx)}
+.badge{display:inline-block;min-width:18px;padding:0 6px;border-radius:9px;background:var(--live);color:#fff;font-size:11px;text-align:center;margin-left:4px}
+.wrap{display:flex;gap:16px;padding:16px;align-items:flex-start}
+main{flex:1;min-width:0}
+section{display:none}section.on{display:block}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.card h3{margin:0 0 10px;font-size:15px}
+h2{font-size:17px;margin:4px 0 12px}
+.muted{color:var(--mut)}.small{font-size:12px}
+table{width:100%;border-collapse:collapse}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{color:var(--mut);font-weight:600;font-size:12px;position:sticky;top:0;background:var(--panel)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr:hover td{background:#1a2230}
+.pos{color:var(--win)}.neg{color:var(--lose)}
+.pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700}
+.p-won{background:#123d26;color:var(--win)}.p-lost{background:#451a1a;color:var(--lose)}
+.p-winning{background:#123d26;color:#7dffb0;animation:pulse 2s infinite}.p-losing{background:#451a1a;color:#ffa0a0;animation:pulse 2s infinite}
+.p-pending{background:#2a3342;color:var(--mut)}.p-void{background:#3b3322;color:var(--warn)}.p-live{background:var(--live);color:#fff}
+@keyframes pulse{50%{opacity:.6}}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kpi .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}.kpi .l{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:.5px}
+.fx{display:flex;align-items:center;gap:10px;cursor:pointer}
+.fx .t{flex:1;font-weight:600}
+.form span{display:inline-block;width:16px;height:16px;border-radius:3px;font-size:10px;line-height:16px;text-align:center;margin-right:2px;font-weight:800;color:#0d1117}
+.fW{background:var(--win)}.fD{background:#9aa5b1}.fL{background:var(--lose)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:1000px){.grid2{grid-template-columns:1fr}.wrap{flex-direction:column}aside{width:100%!important;position:static!important}}
+.bars .row{display:grid;grid-template-columns:44px 1fr 120px 1fr 44px;gap:6px;align-items:center;margin:4px 0;font-size:12px}
+.bar{height:7px;background:#232c3a;border-radius:4px;overflow:hidden}.bar i{display:block;height:100%;background:var(--acc)}
+.bar.r i{margin-left:auto;background:#c084fc}
+.leg{display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.leg:last-child{border-bottom:0}
+.leg .lp{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--mut)}
+aside{width:340px;position:sticky;top:110px}
+.slip .leg{font-size:12px}
+input,select{background:var(--panel2);border:1px solid var(--line);color:var(--tx);border-radius:6px;padding:6px 8px;font:inherit;width:100%}
+label{font-size:12px;color:var(--mut);display:block;margin:8px 0 3px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.prog{height:4px;background:#232c3a;width:100%;position:fixed;top:0;left:0;z-index:30}.prog i{display:block;height:100%;background:var(--acc);transition:width .3s}
+.banner{background:#3b2a12;border:1px solid #6b4a1a;color:#ffd79a;padding:10px 14px;border-radius:10px;margin-bottom:14px}
+.banner code{background:#0008;padding:1px 5px;border-radius:4px}
+.tag{font-size:10px;padding:1px 6px;border-radius:4px;background:#22304a;color:#9cc9ff;margin-left:6px;font-weight:700}
+.x{cursor:pointer;color:var(--mut)}.x:hover{color:var(--lose)}
+.builder{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px;margin-bottom:10px}
+.builder .hd{display:flex;gap:8px;align-items:center;margin-bottom:6px}
+.scroll{max-height:520px;overflow:auto}
+header{padding-top:max(10px,env(safe-area-inset-top))}
+.card{overflow-x:auto}
+@media(max-width:1000px){
+  aside{position:fixed!important;left:0;right:0;bottom:0;width:auto!important;max-height:60vh;overflow:auto;z-index:25;padding-bottom:env(safe-area-inset-bottom)}
+  aside .card{margin:0;border-radius:14px 14px 0 0;box-shadow:0 -8px 30px #000a}
+  aside.empty{display:none}
+  body.slipopen{padding-bottom:62vh}
+  header{gap:8px}.logo{font-size:16px}header .status{order:9;width:100%}
+  .wrap{padding:10px;align-items:stretch}main{width:100%}th,td{padding:6px 5px}
+  .hm{display:none}nav{padding:6px 10px}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .builder .hd{flex-wrap:wrap}.card h3 button{float:none!important;display:block;margin-top:6px}
+  .bars .row{grid-template-columns:30px 1fr 90px 1fr 30px}
+  .fx{flex-wrap:wrap}.fx .muted.small{width:auto!important}
+  button.sm{padding:6px 10px}
+}
+footer{padding:20px;color:var(--mut);font-size:12px;text-align:center}
+svg text{fill:var(--mut);font-size:10px}
+</style>
+</head>
+<body>
+<div class="prog"><i id="prog" style="width:0"></i></div>
+<header>
+  <div class="logo">Bet<span>Lab</span></div>
+  <div class="chips" id="leagueChips"></div>
+  <div class="grow"></div>
+  <div class="status" id="status">Ready</div>
+  <button id="scanBtn">Scan fixtures</button>
+</header>
+<nav id="tabs">
+  <div class="tab on" data-t="picks">Top picks</div>
+  <div class="tab" data-t="fixtures">Fixtures &amp; research</div>
+  <div class="tab" data-t="live">Live <span class="badge" id="liveBadge" style="display:none">0</span></div>
+  <div class="tab" data-t="bets">My bets</div>
+  <div class="tab" data-t="settings">Settings</div>
+</nav>
+<div class="wrap">
+<main>
+  <div id="banner"></div>
+  <section id="s-picks" class="on"></section>
+  <section id="s-fixtures"></section>
+  <section id="s-live"></section>
+  <section id="s-bets"></section>
+  <section id="s-settings"></section>
+</main>
+<aside><div class="card slip" id="slip"></div></aside>
+</div>
+<footer>BetLab is a statistical research tool. It does not guarantee profit, and no model beats bookmakers every week. Bet only what you can afford to lose. 18+ · BeGambleAware.org · Data: SofaScore public API.</footer>
+
+<script>
+'use strict';
+/* ============================== CONFIG ============================== */
+const LEAGUES=[
+  {id:17,name:'Premier League',short:'EPL'},
+  {id:18,name:'Championship',short:'Champ'},
+  {id:8,name:'LaLiga',short:'LaLiga'},
+  {id:35,name:'Bundesliga',short:'Bundes'},
+  {id:34,name:'Ligue 1',short:'Ligue 1'}];
+const LIDS=new Set(LEAGUES.map(l=>l.id));
+const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
+const DEF={apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
+  formN:8,days:3,sims:10000,trust:0.45,leagues:LEAGUES.map(l=>l.id),refresh:60,players:true,maxOdds:4.5,minP:0.25};
+const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
+  set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
+let S={...DEF,...store.get('settings',{})};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct=p=>(p*100).toFixed(0)+'%';
+const odd=o=>o?o.toFixed(2):'-';
+const money=v=>(v<0?'-':'')+'£'+Math.abs(v).toFixed(2);
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const fmtTime=ts=>{const d=new Date(ts*1000);return d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})+' '+d.toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})};
+
+/* ============================== API LAYER ============================== */
+const mem=new Map();let active=0,reqDone=0,reqFail=0;const queue=[];
+function pump(){
+  while(active<4&&queue.length){
+    const j=queue.shift();active++;
+    (async()=>{
+      for(let attempt=0;attempt<3;attempt++){
+        try{
+          const r=await fetch(S.apiBase+j.path,{headers:{Accept:'application/json'}});
+          if(r.status===404||r.status===204)return j.res(null);
+          if(r.status===429||r.status>=500){await sleep(1500*(attempt+1));continue}
+          if(!r.ok)throw new Error('HTTP '+r.status);
+          return j.res(await r.json());
+        }catch(e){if(attempt===2){reqFail++;return j.rej(e)}await sleep(800)}
+      }
+      reqFail++;j.rej(new Error('rate limited'));
+    })().finally(()=>{active--;reqDone++;setTimeout(pump,60)});
+  }
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function rawGet(path){return new Promise((res,rej)=>{queue.push({path,res,rej});pump()})}
+async function api(path,ttl=60000){
+  const m=mem.get(path);if(m&&Date.now()-m.t<ttl)return m.v;
+  const v=await rawGet(path);mem.set(path,{t:Date.now(),v});return v;
+}
+/* persistent cache of finished-match stats (they never change) */
+let evCache=store.get('ev',{});let lnCache=store.get('ln',{});
+let saveT=null;function saveCaches(){clearTimeout(saveT);saveT=setTimeout(()=>{store.set('ev',evCache);store.set('ln',lnCache)},1500)}
+
+/* ============================== STAT PARSING ============================== */
+const KEYMAP={shotsOnGoal:'sot',totalShotsOnGoal:'shots',fouls:'fouls',cornerKicks:'corners',yellowCards:'yc',goalkeeperSaves:'saves',expectedGoals:'xg',ballPossession:'poss',redCards:'rc'};
+const NAMEMAP={'shots on target':'sot','total shots':'shots','fouls':'fouls','corner kicks':'corners','yellow cards':'yc','goalkeeper saves':'saves','expected goals':'xg','ball possession':'poss','red cards':'rc'};
+function num(v){if(v==null)return null;if(typeof v==='number')return v;const m=String(v).match(/-?\d+(\.\d+)?/);return m?parseFloat(m[0]):null}
+function parseStats(js){
+  if(!js||!Array.isArray(js.statistics)||!js.statistics.length)return null;
+  const per=js.statistics.find(p=>p.period==='ALL')||js.statistics[0];const h={},a={};
+  for(const g of per.groups||[])for(const it of g.statisticsItems||[]){
+    const k=KEYMAP[it.key]||NAMEMAP[String(it.name||'').toLowerCase()];
+    if(!k||h[k]!=null)continue;h[k]=num(it.homeValue??it.home);a[k]=num(it.awayValue??it.away);
+  }
+  if(h.yc==null&&h.sot!=null){h.yc=0;a.yc=0} // SofaScore omits the card rows when no cards were shown
+  return {h,a};
+}
+function parseLineups(js){
+  if(!js||!js.home)return null;
+  const side=t=>(t.players||[]).map(p=>{const st=p.statistics||{};const min=st.minutesPlayed||0;
+    return {id:p.player?.id,name:p.player?.shortName||p.player?.name,pos:p.position||p.player?.position,sub:!!p.substitute,min,
+      sot:st.onTargetScoringAttempt||0,fc:st.fouls||0,fw:st.wasFouled||0,sv:st.saves||0}}).filter(p=>p.id);
+  return {confirmed:!!js.confirmed,h:side(js.home),a:side(js.away)};
+}
+async function eventStats(e){
+  if(evCache[e.id])return evCache[e.id];
+  const st=parseStats(await api(`/event/${e.id}/statistics`,864e5).catch(()=>null));
+  const r={hg:e.homeScore?.current??0,ag:e.awayScore?.current??0,h:st?.h||{},a:st?.a||{},ok:!!st};
+  if(e.status?.type==='finished'){evCache[e.id]=r;saveCaches()}
+  return r;
+}
+async function eventLineups(e){
+  if(lnCache[e.id])return lnCache[e.id];
+  const ln=parseLineups(await api(`/event/${e.id}/lineups`,864e5).catch(()=>null));
+  if(ln&&e.status?.type==='finished'){
+    // keep only players who actually played to save space
+    lnCache[e.id]={h:ln.h.filter(p=>p.min>0),a:ln.a.filter(p=>p.min>0)};saveCaches();return lnCache[e.id];
+  }
+  return ln;
+}
+
+/* ============================== TEAM FORM / PROFILES ============================== */
+const STATS=['g','sot','shots','fouls','corners','yc','saves','xg'];
+const BASE={g:1.38,sot:4.5,shots:12.5,fouls:11.2,corners:5.0,yc:2.1,saves:3.1,xg:1.4};
+const HA={g:[1.10,0.90],sot:[1.08,0.92],shots:[1.07,0.93],corners:[1.07,0.93],fouls:[0.98,1.02],yc:[0.93,1.07],xg:[1.10,0.90],saves:[0.95,1.05]};
+const teamCache=new Map();
+async function teamForm(team){
+  if(teamCache.has(team.id))return teamCache.get(team.id);
+  const pr=(async()=>{
+    const js=await api(`/team/${team.id}/events/last/0`,30*60e3);
+    let evs=(js?.events||[]).filter(e=>e.status?.type==='finished');
+    const lg=evs.filter(e=>LIDS.has(e.tournament?.uniqueTournament?.id));
+    if(lg.length>=4)evs=lg; // prefer league matches; cups distort stats
+    evs.sort((a,b)=>b.startTimestamp-a.startTimestamp);evs=evs.slice(0,S.formN);
+    const rows=(await Promise.all(evs.map(async e=>{
+      const st=await eventStats(e).catch(()=>null);if(!st||!st.ok)return null;
+      const isH=e.homeTeam.id===team.id;const me=isH?st.h:st.a,op=isH?st.a:st.h;
+      const gf=isH?st.hg:st.ag,ga=isH?st.ag:st.hg;
+      const mk=(x,y,gc)=>({g:gc===undefined?null:gc,sot:x.sot,shots:x.shots,fouls:x.fouls,corners:x.corners,yc:x.yc,
+        saves:x.saves!=null?x.saves:(y.sot!=null?Math.max(0,y.sot-(gc===gf?ga:gf)):null),xg:x.xg});
+      let ln=null;if(S.players)ln=await eventLineups(e).catch(()=>null);
+      return {id:e.id,ts:e.startTimestamp,isH,opp:(isH?e.awayTeam:e.homeTeam).shortName||(isH?e.awayTeam:e.homeTeam).name,
+        f:{...mk(me,op,gf)},a:{...mk(op,me,ga)},res:gf>ga?'W':gf<ga?'L':'D',score:`${gf}-${ga}`,
+        players:ln?(isH?ln.h:ln.a):null};
+    }))).filter(Boolean);
+    return profile(team,rows);
+  })();
+  teamCache.set(team.id,pr);
+  pr.catch(()=>teamCache.delete(team.id));
+  return pr;
+}
+function profile(team,rows){
+  const p={team,n:rows.length,form:rows.map(r=>r.res),rows,f:{},a:{},w:{}};
+  for(const s of STATS){let sw=0,sf=0,sa=0;rows.forEach((r,i)=>{const w=Math.pow(0.88,i);
+    if(r.f[s]!=null&&r.a[s]!=null){sw+=w;sf+=w*r.f[s];sa+=w*r.a[s]}});
+    p.f[s]=sw?sf/sw:null;p.a[s]=sw?sa/sw:null;p.w[s]=sw;}
+  // player shares: how much of the team's SoT / fouls / fouls drawn this player accounts for
+  p.players=[];
+  if(rows.some(r=>r.players)){
+    const agg=new Map();let latest=rows[0]?.players?new Set(rows[0].players.filter(x=>!x.sub||x.min>=45).map(x=>x.id)):new Set();
+    rows.forEach(r=>{if(!r.players)return;for(const pl of r.players){if(pl.min<45)continue;
+      let x=agg.get(pl.id);if(!x){x={id:pl.id,name:pl.name,pos:pl.pos,n:0,min:0,sot:0,fc:0,fw:0,tsot:0,tf:0,tfw:0};agg.set(pl.id,x)}
+      x.n++;x.min+=pl.min;x.sot+=pl.sot;x.fc+=pl.fc;x.fw+=pl.fw;x.tsot+=r.f.sot||0;x.tf+=r.f.fouls||0;x.tfw+=r.a.fouls||0;}});
+    for(const x of agg.values()){
+      if(x.n<Math.max(2,Math.ceil(rows.length*0.5))||x.pos==='G')continue;
+      x.regular=latest.has(x.id);x.avgMin=x.min/x.n;
+      // shrink shares toward a small prior so 2-game samples don't explode
+      x.s={sot:(x.sot+0.3)/(x.tsot+6),fc:(x.fc+0.5)/(x.tf+11),fw:(x.fw+0.5)/(x.tfw+11)};
+      p.players.push(x);
+    }
+  }
+  return p;
+}
+const shrink=(v,w,L,K=2)=>v==null?L:(w*v+K*L)/(w+K);
+function leagueBase(lid){
+  const agg={};for(const s of STATS)agg[s]=[0,0];
+  for(const fx of fixtures)if(fx.lid===lid)for(const p of [fx.hp,fx.ap])if(p)for(const r of p.rows)for(const s of STATS)if(r.f[s]!=null){agg[s][0]+=r.f[s];agg[s][1]++}
+  const b={};for(const s of STATS)b[s]=agg[s][1]>=30?agg[s][0]/agg[s][1]:BASE[s];return b;
+}
+
+/* ============================== PROJECTION + SIMULATION ============================== */
+function project(fx){
+  const L=leagueBase(fx.lid),H=fx.hp,A=fx.ap;
+  const lam=(s,att,def,side)=>{const Ls=L[s]||BASE[s];
+    return Ls*(shrink(att.f[s],att.w[s],Ls)/Ls)*(shrink(def.a[s],def.w[s],Ls)/Ls)*(HA[s]?HA[s][side]:1)};
+  const P={h:{},a:{},L};
+  for(const s of ['sot','corners','fouls','yc','xg','g','shots','saves']){P.h[s]=lam(s,H,A,0);P.a[s]=lam(s,A,H,1)}
+  for(const sd of ['h','a']){const x=P[sd];const hasXg=(sd==='h'?H:A).w.xg>0;
+    const gt=hasXg?0.5*x.g+0.5*x.xg:x.g;x.conv=clamp(gt/Math.max(x.sot,0.5),0.1,0.6);x.gExp=x.conv*x.sot}
+  return P;
+}
+function rpois(l){if(l<=0)return 0;if(l>40){return Math.max(0,Math.round(l+Math.sqrt(l)*rnorm()))}
+  const L=Math.exp(-l);let k=0,p=1;do{k++;p*=Math.random()}while(p>L);return k-1}
+function rbinom(n,p){let k=0;for(let i=0;i<n;i++)if(Math.random()<p)k++;return k}
+function rnorm(){let u=0,v=0;while(!u)u=Math.random();while(!v)v=Math.random();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v)}
+function rgamma(k){ // Marsaglia-Tsang, k>=1, mean k
+  const d=k-1/3,c=1/Math.sqrt(9*d);for(;;){let x,v;do{x=rnorm();v=1+c*x}while(v<=0);v=v*v*v;const u=Math.random();
+    if(u<1-0.0331*x*x*x*x||Math.log(u)<0.5*x*x+d*(1-v+Math.log(v)))return d*v}}
+function simulate(P,n){
+  const out=new Array(n);const h=P.h,a=P.a;
+  for(let i=0;i<n;i++){
+    const open=rgamma(25)/25,tempo=rgamma(9)/9,dom=Math.exp(rnorm()*0.12);
+    const hsot=rpois(h.sot*open*dom),asot=rpois(a.sot*open/dom);
+    const hg=rbinom(hsot,h.conv),ag=rbinom(asot,a.conv);
+    out[i]={hg,ag,hsot,asot,hc:rpois(h.corners*open*dom),ac:rpois(a.corners*open/dom),
+      hf:rpois(h.fouls*tempo),af:rpois(a.fouls*tempo),hy:rpois(h.yc*tempo),ay:rpois(a.yc*tempo),
+      hsv:asot-ag,asv:hsot-hg};
+  }
+  return out;
+}
+
+/* ============================== MARKETS ============================== */
+const SN={g:'goals',sot:'shots on target',corners:'corners',fouls:'fouls committed',fw:'fouls won',yc:'yellow cards',saves:'goalkeeper saves'};
+const PSN={sot:'shots on target',fc:'fouls committed',fw:'fouls won'};
+const F={g:['hg','ag'],sot:['hsot','asot'],corners:['hc','ac'],fouls:['hf','af'],yc:['hy','ay'],saves:['hsv','asv']};
+function getStat(o,s,side){
+  if(s==='fw')return getStat(o,'fouls',side==='h'?'a':'h');
+  const f=F[s];const hv=o[f[0]],av=o[f[1]];if(hv==null||av==null)return null;
+  return side==='h'?hv:side==='a'?av:hv+av;
+}
+function binomTailGE(k,s,n){ // P(Bin(k,s)>=n)
+  if(n<=0)return 1;if(k<n)return 0;let p0=Math.pow(1-s,k);if(n===1)return 1-p0;
+  let cdf=p0,t=p0;for(let j=1;j<n;j++){t=t*(k-j+1)/j*s/(1-s);cdf+=t}return Math.max(0,1-cdf);
+}
+/** Build a market from its id. names = {home, away}. Works on simulated and real outcomes alike. */
+function mkt(id,names){
+  const p=id.split('|'),H=names.home,A=names.away,nm=sd=>sd==='h'?H:A;
+  switch(p[0]){
+    case 'RES':return {id,fam:'RES',grp:'RES',label:p[1]==='h'?`${H} to win`:p[1]==='a'?`${A} to win`:'Draw',
+      test:o=>p[1]==='h'?o.hg>o.ag:p[1]==='a'?o.ag>o.hg:o.hg===o.ag};
+    case 'DC':return {id,fam:'RES',label:{'1X':`${H} or draw`,'X2':`${A} or draw`,'12':`${H} or ${A} (no draw)`}[p[1]],
+      test:o=>p[1]==='1X'?o.hg>=o.ag:p[1]==='X2'?o.ag>=o.hg:o.hg!==o.ag};
+    case 'BTTS':return {id,fam:'BTTS',grp:'BTTS',label:`Both teams to score: ${p[1]==='Y'?'Yes':'No'}`,mono:p[1]==='Y'?'up':'down',
+      test:o=>(o.hg>0&&o.ag>0)===(p[1]==='Y')};
+    case 'TOT':{const s=p[1],ou=p[2],l=+p[3];return {id,fam:'TOT|'+s,grp:'TOT|'+s+'|'+l,line:l,
+      label:`${ou==='O'?'Over':'Under'} ${l} match ${SN[s]}`,mono:ou==='O'?'up':'down',
+      test:o=>{const v=getStat(o,s,'t');return v==null?null:ou==='O'?v>l:v<l}}}
+    case 'TEAM':{const sd=p[1],s=p[2],ou=p[3],l=+p[4];return {id,fam:s==='fw'?'TEAM|'+(sd==='h'?'a':'h')+'|fouls':'TEAM|'+sd+'|'+s,line:l,
+      label:`${nm(sd)} ${ou==='O'?'over':'under'} ${l} ${SN[s]}`,mono:ou==='O'?'up':'down',
+      test:o=>{const v=getStat(o,s,sd);return v==null?null:ou==='O'?v>l:v<l}}}
+    case 'MOST':{const s=p[1],sd=p[2];return {id,fam:'MOST|'+s,label:sd==='x'?`Tie on ${SN[s]}`:`${nm(sd)} most ${SN[s]}`,
+      test:o=>{const h=getStat(o,s,'h'),a=getStat(o,s,'a');if(h==null)return null;return sd==='h'?h>a:sd==='a'?a>h:h===a}}}
+    case 'PL':{const pid=p[1],st=p[2],n=+p[3],sd=p[4],name=p.slice(5).join('|');
+      return {id,fam:'PL|'+pid+'|'+st,player:true,pid,sd,label:`${name} (${nm(sd)}) ${n}+ ${PSN[st]}`,mono:'up',
+      test:o=>{const pl=o.players?.[pid];if(!pl)return null;return pl[st]>=n},
+      simP:(o,share)=>{const k=st==='sot'?(sd==='h'?o.hsot:o.asot):st==='fc'?(sd==='h'?o.hf:o.af):(sd==='h'?o.af:o.hf);return binomTailGE(k,share,n)}}}
+  }
+  return null;
+}
+function generateMarketIds(fx){
+  const P=fx.P,ids=['RES|h','RES|x','RES|a','DC|1X','DC|X2','DC|12','BTTS|Y','BTTS|N'];
+  for(const l of [0.5,1.5,2.5,3.5,4.5])ids.push(`TOT|g|O|${l}`,`TOT|g|U|${l}`);
+  const tot={sot:P.h.sot+P.a.sot,corners:P.h.corners+P.a.corners,fouls:P.h.fouls+P.a.fouls,yc:P.h.yc+P.a.yc,saves:P.h.sot*(1-P.h.conv)+P.a.sot*(1-P.a.conv)};
+  for(const s in tot){const m=Math.floor(tot[s]);for(let l=Math.max(0,m-4)+0.5;l<=m+3;l++)ids.push(`TOT|${s}|O|${l}`,`TOT|${s}|U|${l}`)}
+  for(const sd of ['h','a']){const o=sd==='h'?'a':'h';
+    const te={sot:P[sd].sot,corners:P[sd].corners,fouls:P[sd].fouls,fw:P[o].fouls,yc:P[sd].yc,saves:P[o].sot*(1-P[o].conv),g:P[sd].gExp};
+    for(const s in te){const m=Math.floor(te[s]);for(let l=Math.max(0,m-3)+0.5;l<=m+2;l++)ids.push(`TEAM|${sd}|${s}|O|${l}`,`TEAM|${sd}|${s}|U|${l}`)}}
+  for(const s of ['sot','corners','fouls','yc'])for(const sd of ['h','x','a'])ids.push(`MOST|${s}|${sd}`);
+  fx.shares={};
+  for(const sd of ['h','a']){const prof=sd==='h'?fx.hp:fx.ap;
+    for(const pl of prof.players||[]){
+      if(fx.xi&&fx.xi[sd]&&!fx.xi[sd].has(pl.id))continue;   // confirmed XI: starters only
+      if(!fx.xi&&!pl.regular)continue;
+      const o=sd==='h'?'a':'h';
+      const exp={sot:pl.s.sot*P[sd].sot,fc:pl.s.fc*P[sd].fouls,fw:pl.s.fw*P[o].fouls};
+      for(const st in exp){if(exp[st]<0.45)continue;
+        const name=String(pl.name||'Player').replace(/[|'"\\<>]/g,' ');fx.shares[pl.id+'|'+st]=pl.s[st];
+        ids.push(`PL|${pl.id}|${st}|1|${sd}|${name}`);if(exp[st]>1.3)ids.push(`PL|${pl.id}|${st}|2|${sd}|${name}`)}}}
+  for(const id in fx.odds||{})if(!ids.includes(id))ids.push(id);
+  return ids;
+}
+function legSimArray(fx,m){
+  const sims=fx.sims,n=sims.length,arr=new Float32Array(n);
+  if(m.player){const share=fx.shares[m.pid+'|'+m.id.split('|')[2]]??0.15;for(let i=0;i<n;i++)arr[i]=m.simP(sims[i],share)}
+  else for(let i=0;i<n;i++)arr[i]=m.test(sims[i])?1:0;
+  return arr;
+}
+const avg=a=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i];return s/a.length};
+
+/* ============================== ODDS ============================== */
+const frac=f=>{if(!f)return null;const [a,b]=String(f).split('/').map(Number);return b?1+a/b:null};
+function parseOdds(js){
+  const m={};
+  for(const mk of js?.markets||[]){
+    const name=String(mk.marketName||'').toLowerCase(),grp=mk.choiceGroup;
+    for(const c of mk.choices||[]){
+      const dec=frac(c.fractionalValue)||num(c.decimalValue);if(!dec||dec<=1)continue;const cn=String(c.name||'').toLowerCase();let id=null;
+      if(name==='full time')id={'1':'RES|h','x':'RES|x','2':'RES|a'}[cn];
+      else if(name==='double chance')id={'1x':'DC|1X','x2':'DC|X2','12':'DC|12'}[cn];
+      else if(name==='both teams to score')id=cn==='yes'?'BTTS|Y':cn==='no'?'BTTS|N':null;
+      else if(name==='match goals'&&grp)id=`TOT|g|${cn==='over'?'O':'U'}|${parseFloat(grp)}`;
+      else if(name.startsWith('corners')&&grp&&(cn==='over'||cn==='under'))id=`TOT|corners|${cn==='over'?'O':'U'}|${parseFloat(grp)}`;
+      if(id)m[id]=dec;
+    }
+  }
+  return m;
+}
+function marketImplied(fx,id){ // de-vigged bookmaker probability
+  const o=fx.odds||{};if(!o[id])return null;
+  const p=id.split('|');let set=null;
+  if(p[0]==='RES')set=['RES|h','RES|x','RES|a'];
+  else if(p[0]==='BTTS')set=['BTTS|Y','BTTS|N'];
+  else if(p[0]==='TOT')set=[`TOT|${p[1]}|O|${p[3]}`,`TOT|${p[1]}|U|${p[3]}`];
+  if(!set||!set.every(k=>o[k]))return 1/o[id]/1.05;
+  const tot=set.reduce((s,k)=>s+1/o[k],0);return 1/o[id]/tot;
+}
+
+/* ============================== SCAN ============================== */
+let fixtures=[];let scanning=false;let lastScan=null;
+const setStatus=t=>$('#status').textContent=t;
+const setProg=f=>$('#prog').style.width=(f*100)+'%';
+async function seasonId(lid){const js=await api(`/unique-tournament/${lid}/seasons`,12*36e5);return js?.seasons?.[0]?.id}
+async function scan(){
+  if(scanning)return;scanning=true;$('#scanBtn').disabled=true;$('#banner').innerHTML='';
+  fixtures=[];teamCache.clear();renderAll();
+  try{
+    const now=Date.now()/1000,until=now+S.days*86400;const list=[];
+    let i=0;const lg=LEAGUES.filter(l=>S.leagues.includes(l.id));
+    for(const L of lg){
+      setStatus(`Loading ${L.name} fixtures…`);setProg(0.05+0.1*(i++/lg.length));
+      const sid=await seasonId(L.id);if(!sid)continue;
+      for(let page=0;page<2;page++){
+        const js=await api(`/unique-tournament/${L.id}/season/${sid}/events/next/${page}`,10*60e3).catch(()=>null);
+        const evs=(js?.events||[]).filter(e=>e.startTimestamp<=until&&['notstarted','inprogress'].includes(e.status?.type));
+        evs.forEach(e=>list.push({id:e.id,lid:L.id,league:L.name,sid,ev:e,ts:e.startTimestamp,home:e.homeTeam.shortName||e.homeTeam.name,away:e.awayTeam.shortName||e.awayTeam.name,ht:e.homeTeam,at:e.awayTeam}));
+        if(!js?.hasNextPage||(js.events||[]).some(e=>e.startTimestamp>until))break;
+      }
+    }
+    list.sort((a,b)=>a.ts-b.ts);
+    if(!list.length){setStatus('No fixtures in the next '+S.days+' days');return}
+    fixtures=list;let done=0;
+    setStatus(`Researching ${list.length} fixtures: last ${S.formN} matches per team…`);
+    await Promise.all(list.map(async fx=>{
+      try{
+        const [hp,ap,odds,ln]=await Promise.all([teamForm(fx.ht),teamForm(fx.at),
+          api(`/event/${fx.id}/odds/1/all`,5*60e3).catch(()=>null),
+          S.players?api(`/event/${fx.id}/lineups`,5*60e3).catch(()=>null):null]);
+        fx.hp=hp;fx.ap=ap;fx.odds=parseOdds(odds);
+        const L=parseLineups(ln);
+        if(L&&L.confirmed){fx.xi={h:new Set(L.h.filter(p=>!p.sub).map(p=>p.id)),a:new Set(L.a.filter(p=>!p.sub).map(p=>p.id))}}
+      }catch(e){fx.err=String(e.message||e)}
+      done++;setProg(0.15+0.7*done/list.length);setStatus(`Researched ${done}/${list.length} fixtures · ${reqDone} requests`);
+    }));
+    setStatus('Simulating matches…');
+    for(const fx of fixtures){if(fx.err||!fx.hp||!fx.ap||fx.hp.n<3||fx.ap.n<3){fx.err=fx.err||'Not enough recent match data';continue}
+      analyse(fx);await sleep(0)}
+    setProg(0.92);setStatus('Building bet builders…');
+    for(const fx of fixtures){if(!fx.err){buildBuilders(fx);await sleep(0)}}
+    lastScan=Date.now();
+    setStatus(`Scanned ${fixtures.length} fixtures · ${reqDone} requests${reqFail?' · '+reqFail+' failed':''} · ${new Date().toLocaleTimeString()}`);
+  }catch(e){
+    console.error(e);setStatus('Scan failed');
+    $('#banner').innerHTML=`<div class="banner"><b>Couldn't reach SofaScore</b> (${esc(e.message)}).<br>
+    SofaScore blocks some direct browser and cloud requests. Run the bundled proxy: <code>node server.js</code>, then open
+    <code>http://localhost:8787</code>. It sets the API base to <code>/api/v1</code> automatically.</div>`;
+  }finally{scanning=false;$('#scanBtn').disabled=false;setProg(1);setTimeout(()=>setProg(0),600);renderAll()}
+}
+function analyse(fx){
+  fx.P=project(fx);fx.sims=simulate(fx.P,S.sims);
+  fx.markets=generateMarketIds(fx).map(id=>{const m=mkt(id,fx);if(!m)return null;
+    const arr=legSimArray(fx,m);m.pm=avg(arr);m.odds=fx.odds?.[id]||null;m.mp=m.odds?marketImplied(fx,id):null;
+    m.p=m.mp!=null?S.trust*m.pm+(1-S.trust)*m.mp:m.pm;m.fair=1/Math.max(m.p,1e-6);
+    m.edge=m.odds?m.p*m.odds-1:null;m.kelly=m.odds&&m.edge>0?S.kelly*m.edge/(m.odds-1):0;return m}).filter(Boolean);
+}
+/* One leg per theme keeps builders honest: fouls won by A = fouls committed by B, and saves mirror shots on target. */
+function theme(m){const p=m.id.split('|');const st=p[0]==='TOT'||p[0]==='MOST'?p[1]:p[0]==='TEAM'?p[2]:p[0]==='PL'?p[2]:'g';
+  const t={g:'goals',sot:'shots',saves:'shots',fouls:'disc',fw:'disc',fc:'disc',yc:'disc',corners:'corners'}[st]||'goals';
+  return (m.player?'pl:':'')+t}
+/* Beam search for bet builders: correlated legs evaluated jointly over the simulations. */
+function buildBuilders(fx){
+  const N=Math.min(3000,fx.sims.length);
+  let cands=fx.markets.filter(m=>m.pm>=0.6&&m.pm<=0.93&&!m.id.startsWith('MOST|')||(m.id.startsWith('MOST|')&&m.pm>=0.55&&m.pm<=0.9));
+  cands=cands.filter(m=>!(m.id.startsWith('TOT|g|O|0.5')));
+  // per family keep the 2 lines closest to 72% and 85%
+  const byFam={};for(const m of cands)(byFam[m.fam]=byFam[m.fam]||[]).push(m);
+  cands=[];for(const f in byFam){const a=byFam[f];const pick=t=>a.reduce((b,m)=>Math.abs(m.pm-t)<Math.abs(b.pm-t)?m:b,a[0]);
+    const s=new Set([pick(0.72),pick(0.85)]);cands.push(...s)}
+  cands.sort((a,b)=>b.pm-a.pm);cands=cands.slice(0,28);
+  const arr=new Map(cands.map(m=>[m.id,legSimArray({...fx,sims:fx.sims.slice(0,N)},m)]));
+  const targets=[{k:'Safe',lo:1.6,hi:2.4},{k:'Medium',lo:2.6,hi:4.5},{k:'Long shot',lo:5,hi:10}];
+  const best={};
+  let beam=cands.map(m=>({legs:[m],v:arr.get(m.id),ind:m.pm}));
+  for(let depth=2;depth<=5;depth++){
+    const next=[];
+    for(const b of beam)for(const m of cands){
+      if(b.legs.some(l=>l.fam===m.fam||theme(l)===theme(m)))continue;
+      const a=arr.get(m.id),v=new Float32Array(N);let s=0;for(let i=0;i<N;i++){v[i]=b.v[i]*a[i];s+=v[i]}
+      const joint=s/N;if(joint<0.08)continue;
+      const ind=b.ind*m.pm,lift=joint/ind;
+      next.push({legs:[...b.legs,m],v,joint,ind,lift});
+    }
+    // dedupe by leg set
+    const seen=new Set();const uniq=[];for(const c of next){const k=c.legs.map(l=>l.id).sort().join(',');if(!seen.has(k)){seen.add(k);uniq.push(c)}}
+    for(const c of uniq){const o=1/c.joint;for(const t of targets)if(o>=t.lo&&o<=t.hi){
+      const score=Math.log(c.lift)+0.15*Math.log(c.joint);
+      if(!best[t.k]||score>best[t.k].score)best[t.k]={...c,score,target:t.k}}}
+    uniq.sort((a,b)=>(Math.log(b.lift)+0.3*Math.log(b.joint))-(Math.log(a.lift)+0.3*Math.log(a.joint)));
+    beam=uniq.slice(0,14);if(!beam.length)break;
+  }
+  fx.builders=targets.map(t=>best[t.k]).filter(Boolean).map(b=>({target:b.target,legs:b.legs.map(l=>l.id),joint:b.joint,ind:b.ind,lift:b.lift}));
+}
+function jointProb(fx,ids){
+  if(!fx.sims)return null;const ms=ids.map(id=>mkt(id,fx));let s=0;const n=fx.sims.length;
+  const arrs=ms.map(m=>legSimArray(fx,m));for(let i=0;i<n;i++){let v=1;for(const a of arrs)v*=a[i];s+=v}return s/n;
+}
+
+/* ============================== BET SLIP ============================== */
+let slip=store.get('slip',[]);
+function addToSlip(fxId,mid){
+  const fx=fixtures.find(f=>f.id===fxId);if(!fx)return;
+  if(slip.some(l=>l.eventId===fxId&&l.mid===mid))return;
+  const m=fx.markets?.find(x=>x.id===mid)||mkt(mid,fx);
+  if(slip.some(l=>l.eventId===fxId&&mkt(l.mid,l.names)?.fam===m.fam)){toast('That stat is already in your builder for this match');return}
+  slip.push({eventId:fxId,mid,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts,odds:m.odds||null,p:m.p});
+  store.set('slip',slip);renderSlip();
+}
+function addBuilder(fxId,ti){const fx=fixtures.find(f=>f.id===fxId);if(!fx?.builders?.[ti])return;
+  slip=slip.filter(l=>l.eventId!==fxId);store.set('slip',slip);for(const id of fx.builders[ti].legs)addToSlip(fxId,id)}
+function slipModelP(){
+  const by={};for(const l of slip)(by[l.eventId]=by[l.eventId]||[]).push(l);let p=1;
+  for(const id in by){const fx=fixtures.find(f=>f.id==id);const legs=by[id];
+    const jp=fx&&fx.sims?jointProb(fx,legs.map(l=>l.mid)):legs.reduce((a,l)=>a*(l.p||0.5),1);p*=jp}
+  return p;
+}
+function renderSlip(){
+  const el=$('#slip');el.parentElement.classList.toggle('empty',!slip.length);document.body.classList.toggle('slipopen',!!slip.length);
+  if(!slip.length){el.innerHTML=`<h3>Bet slip</h3><div class="muted small">Click <b>+</b> next to any market. Legs from the same match form a <b>bet builder</b>, and their joint probability comes from the simulations, so correlation is counted. Legs from different matches form an accumulator.</div>`;return}
+  const p=slipModelP(),fair=1/p,events=new Set(slip.map(l=>l.eventId)).size;
+  const kind=slip.length===1?'single':events===1?'builder':'acca';
+  const prev=$('#slipOdds')?.value;
+  const auto=slip.length===1&&slip[0].odds?slip[0].odds:null;
+  el.innerHTML=`<h3>Bet slip <span class="tag">${kind.toUpperCase()}</span> <span class="x small" style="float:right" onclick="clearSlip()">clear</span></h3>
+  ${slip.map((l,i)=>`<div class="leg"><span class="x" onclick="rmSlip(${i})">✕</span><div><div>${esc(l.label)}</div><div class="muted small">${esc(l.match)}</div></div><span class="lp">${l.p?pct(l.p):''}</span></div>`).join('')}
+  <div style="margin-top:10px" class="small">Model probability <b>${pct(p)}</b> · Fair odds <b>${fair.toFixed(2)}</b><br>
+  <span class="muted">Only bet at <b>${(fair*1.05).toFixed(2)}+</b> (5% edge). Below fair odds the bet loses money over time.</span></div>
+  <div class="row2"><div><label>Bookmaker odds</label><input id="slipOdds" type="number" step="0.01" value="${prev||auto||''}" oninput="slipCalc()"></div>
+  <div><label>Stake (£)</label><input id="slipStake" type="number" step="0.5" value="${S.unit}"></div></div>
+  <div id="slipCalc" class="small muted" style="margin:6px 0"></div>
+  <button style="width:100%" onclick="placeSlip()">Track this bet</button>`;
+  slipCalc();
+}
+function slipCalc(){const o=+$('#slipOdds')?.value;const c=$('#slipCalc');if(!c)return;if(!o){c.innerHTML='Enter the bookmaker price to see your edge';return}
+  const p=slipModelP(),edge=p*o-1,k=edge>0?S.kelly*edge/(o-1)*S.bankroll:0;
+  c.innerHTML=`Edge <b class="${edge>=0?'pos':'neg'}">${(edge*100).toFixed(1)}%</b> · Suggested stake (${S.kelly}× Kelly): <b>${money(k)}</b>${edge<0?' · <span class="neg">no value, skip</span>':''}`}
+function rmSlip(i){slip.splice(i,1);store.set('slip',slip);renderSlip()}
+function clearSlip(){slip=[];store.set('slip',slip);renderSlip()}
+function placeSlip(){
+  const o=+$('#slipOdds').value,st=+$('#slipStake').value;if(!o||o<=1||!st){toast('Enter odds and stake');return}
+  const events=new Set(slip.map(l=>l.eventId)).size;
+  addBet({legs:slip.map(l=>({...l})),odds:o,stake:st,modelP:slipModelP(),kind:slip.length===1?'single':events===1?'builder':'acca',source:'mine'});
+  clearSlip();toast('Bet tracked. It updates live in My bets.');
+}
+
+/* ============================== BET TRACKER ============================== */
+let bets=store.get('bets',[]);
+const saveBets=()=>store.set('bets',bets);
+function addBet(b){bets.unshift({id:Date.now()+''+Math.random().toString(36).slice(2,6),placed:Date.now(),status:'pending',...b});saveBets();refreshBets()}
+function trackPick(fxId,mid){const fx=fixtures.find(f=>f.id===fxId);const m=fx.markets.find(x=>x.id===mid);
+  let o=m.odds;if(!o){o=+prompt('Bookmaker odds?',(m.fair*1.05).toFixed(2));if(!o)return}
+  addBet({legs:[{eventId:fxId,mid,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts,p:m.p}],
+    odds:o,stake:S.unit,modelP:m.p,kind:'single',source:'model'});toast('Tracked as a 1-unit paper bet')}
+function trackAllValue(){let n=0;for(const v of valuePicks()){if(bets.some(b=>b.legs.length===1&&b.legs[0].eventId===v.fx.id&&b.legs[0].mid===v.m.id))continue;
+  bets.unshift({id:Date.now()+''+n+Math.random().toString(36).slice(2,6),placed:Date.now(),status:'pending',kind:'single',source:'model',odds:v.m.odds,stake:S.unit,modelP:v.m.p,
+    legs:[{eventId:v.fx.id,mid:v.m.id,label:v.m.label,names:{home:v.fx.home,away:v.fx.away},match:`${v.fx.home} v ${v.fx.away}`,ts:v.fx.ts,p:v.m.p}]});n++}
+  saveBets();refreshBets();toast(n+' value picks tracked at 1 unit')}
+function trackBuilder(fxId,ti){const fx=fixtures.find(f=>f.id===fxId);const b=fx.builders[ti];
+  const o=prompt(`Bookmaker price for this ${b.target} builder? (fair ${(1/b.joint).toFixed(2)})`,(1/b.joint*1.05).toFixed(2));if(!o)return;
+  addBet({legs:b.legs.map(id=>{const m=mkt(id,fx);return {eventId:fxId,mid:id,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts}}),
+    odds:+o,stake:S.unit,modelP:b.joint,kind:'builder',source:'model'});toast('Builder tracked')}
+function delBet(id){if(!confirm('Delete this bet?'))return;bets=bets.filter(b=>b.id!==id);saveBets();renderBets()}
+function actualOutcome(ev,st,ln){
+  const o={hg:ev.homeScore?.current??0,ag:ev.awayScore?.current??0};
+  if(st){o.hsot=st.h.sot??null;o.asot=st.a.sot??null;o.hc=st.h.corners??null;o.ac=st.a.corners??null;o.hf=st.h.fouls??null;o.af=st.a.fouls??null;
+    o.hy=st.h.yc??0;o.ay=st.a.yc??0;o.hsv=st.h.saves??(o.asot!=null?Math.max(0,o.asot-o.ag):null);o.asv=st.a.saves??(o.hsot!=null?Math.max(0,o.hsot-o.hg):null)}
+  if(ln){o.players={};for(const p of [...ln.h,...ln.a])o.players[p.id]=p}
+  return o;
+}
+const liveInfo={};
+async function refreshBets(){
+  const open=bets.filter(b=>!['won','lost','void'].includes(b.status));
+  const ids=[...new Set(open.flatMap(b=>b.legs.map(l=>l.eventId)))];
+  const needLn=new Set(open.flatMap(b=>b.legs.filter(l=>l.mid.startsWith('PL|')).map(l=>l.eventId)));
+  await Promise.all(ids.map(async id=>{
+    try{
+      const evj=await api(`/event/${id}`,15000);const ev=evj?.event;if(!ev)return;
+      const t=ev.status?.type;let st=null,ln=null;
+      if(t==='inprogress'||t==='finished'){
+        st=parseStats(await api(`/event/${id}/statistics`,15000).catch(()=>null));
+        if(needLn.has(id))ln=parseLineups(await api(`/event/${id}/lineups`,30000).catch(()=>null));
+      }
+      liveInfo[id]={ev,st,ln,t,o:actualOutcome(ev,st,ln),at:Date.now()};
+    }catch(e){console.warn('refresh',id,e)}
+  }));
+  for(const b of open)settle(b);
+  saveBets();renderBets();renderLiveBadge();if($('#s-live').classList.contains('on'))renderLive();
+}
+function legState(l){
+  const li=liveInfo[l.eventId];if(!li)return 'pending';
+  if(['postponed','canceled','cancelled'].includes(li.t))return 'void';
+  if(li.t==='notstarted')return 'pending';
+  const m=mkt(l.mid,l.names);if(!m)return 'pending';
+  if(m.player){const pl=li.o.players?.[m.pid];
+    if(li.t==='finished'&&(!pl||!pl.min))return 'void';
+    if(!pl)return li.ln?'losing':'pending';}
+  const r=m.test(li.o);if(r==null)return li.t==='finished'?'void':'pending';
+  if(li.t==='finished')return r?'won':'lost';
+  if(m.mono==='up'&&r)return 'won';       // over line already passed: can't be undone
+  if(m.mono==='down'&&!r)return 'lost';   // under line already broken
+  return r?'winning':'losing';
+}
+function settle(b){
+  b.legState=b.legs.map(legState);const s=b.legState;
+  if(s.includes('lost')){b.status='lost';b.settled=b.settled||Date.now();return}
+  if(s.includes('void')&&s.every(x=>['void','won'].includes(x))){
+    if(b.kind==='single'||s.every(x=>x==='void')){b.status='void'}else{b.status='won';b.voidNote=true}
+    b.settled=b.settled||Date.now();return}
+  if(s.every(x=>x==='won')){b.status='won';b.settled=b.settled||Date.now();return}
+  if(s.some(x=>x==='winning'||x==='losing'||x==='won')&&!s.every(x=>x==='pending'))
+    b.status=s.includes('losing')?'losing':'winning';
+  else b.status='pending';
+}
+function betPL(b){if(b.status==='won')return b.stake*(b.odds-1);if(b.status==='lost')return -b.stake;return 0}
+
+/* ============================== RENDERING ============================== */
+const pillOf=s=>`<span class="pill p-${s}">${{won:'WON',lost:'LOST',winning:'WINNING',losing:'LOSING',pending:'PENDING',void:'VOID'}[s]||s}</span>`;
+const formHTML=f=>`<span class="form">${f.slice(0,6).map(r=>`<span class="f${r}">${r}</span>`).join('')}</span>`;
+function valuePicks(){
+  const out=[];for(const fx of fixtures){if(!fx.markets)continue;for(const m of fx.markets)
+    if(m.odds&&m.edge>=S.minEdge&&m.p>=S.minP&&m.odds<=S.maxOdds&&fx.ts>Date.now()/1000-60)out.push({fx,m})}
+  return out.sort((a,b)=>b.m.edge-a.m.edge);
+}
+function renderPicks(){
+  const el=$('#s-picks');
+  if(!fixtures.length){el.innerHTML=`<div class="card"><h2>Welcome to BetLab</h2>
+    <p>Hit <b>Scan fixtures</b>. For every Premier League, Championship, LaLiga, Bundesliga and Ligue 1 match in the next ${S.days} days, BetLab:</p>
+    <ol><li>Pulls each team's last ${S.formN} league matches from SofaScore: shots on target, fouls committed and won, corners, cards, keeper saves, xG, and player-level stats.</li>
+    <li>Projects every stat as attack-rate × opponent concession-rate ÷ league average, weighted toward recent games, with home advantage applied.</li>
+    <li>Runs ${S.sims.toLocaleString()} correlated simulations of each match (shots drive goals and saves, one shared tempo drives fouls and cards).</li>
+    <li>Compares the results with bookmaker odds to find <b>value singles</b>, and searches leg combinations for <b>bet builders</b> whose legs push each other up.</li></ol>
+    <p class="muted small">The first scan makes a few hundred requests. Finished-match stats are cached in your browser, so later scans are much faster.</p></div>`;return}
+  const vp=valuePicks();
+  const strong=[];for(const fx of fixtures)if(fx.markets)for(const m of fx.markets)
+    if(m.pm>=0.72&&m.pm<=0.9&&!m.odds&&!m.id.startsWith('RES')&&!m.id.startsWith('DC')&&!/TOT\|g\|O\|0\.5/.test(m.id))strong.push({fx,m});
+  strong.sort((a,b)=>Math.abs(a.m.pm-0.8)-Math.abs(b.m.pm-0.8));
+  const famSeen=new Set();const strongTop=strong.filter(({fx,m})=>{const k=fx.id+m.fam;if(famSeen.has(k))return false;famSeen.add(k);return true}).sort((a,b)=>b.m.pm-a.m.pm).slice(0,30);
+  const blds=fixtures.filter(f=>f.builders?.length).flatMap(fx=>fx.builders.map((b,i)=>({fx,b,i}))).sort((a,b)=>b.b.lift-a.b.lift);
+  el.innerHTML=`
+  <div class="kpis">
+    <div class="kpi"><div class="l">Fixtures researched</div><div class="v">${fixtures.filter(f=>f.markets).length}</div></div>
+    <div class="kpi"><div class="l">Value singles</div><div class="v">${vp.length}</div></div>
+    <div class="kpi"><div class="l">Bet builders</div><div class="v">${blds.length}</div></div>
+    <div class="kpi"><div class="l">Markets priced</div><div class="v">${fixtures.reduce((s,f)=>s+(f.markets?.length||0),0).toLocaleString()}</div></div>
+  </div>
+  <div class="card"><h3>💰 Value singles <span class="muted small">where the model beats the bookmaker price by ${(S.minEdge*100).toFixed(0)}% or more</span>
+    <button class="sm ghost" style="float:right" onclick="trackAllValue()">Track all as 1u paper bets</button></h3>
+    ${vp.length?`<div class="scroll"><table><tr><th class="hm">Kick-off</th><th>Match</th><th>Bet</th><th class="n">Model</th><th class="n hm">Bookie</th><th class="n">Odds</th><th class="n">Edge</th><th class="n">Stake</th><th></th></tr>
+    ${vp.slice(0,40).map(({fx,m})=>`<tr><td class="small muted hm">${fmtTime(fx.ts)}</td><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fx.league} · ${fmtTime(fx.ts)}</div></td><td>${esc(m.label)}</td>
+      <td class="n">${pct(m.p)}</td><td class="n muted hm">${pct(m.mp)}</td><td class="n"><b>${odd(m.odds)}</b></td><td class="n pos">+${(m.edge*100).toFixed(1)}%</td>
+      <td class="n">${money(m.kelly*S.bankroll)}</td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button> <button class="sm ghost" onclick="trackPick(${fx.id},'${m.id}')">Track</button></td></tr>`).join('')}</table></div>`
+    :'<div class="muted">No priced market clears the edge threshold right now. That is normal: bookmakers price 1X2 and goals sharply. Look at the stat props and builders below, where soft lines are more common.</div>'}
+    <div class="muted small" style="margin-top:6px">Model % = ${Math.round(S.trust*100)}% our simulation + ${Math.round((1-S.trust)*100)}% the bookmaker's margin-free price. Blending filters out false edges. Change it in Settings.</div></div>
+  <div class="card"><h3>🧱 Bet builders <span class="muted small">correlated legs, priced jointly from the simulations</span></h3>
+    ${blds.length?blds.slice(0,24).map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">No builders yet.</div>'}
+    <div class="muted small">A <b>correlation boost</b> above 1.00× means the legs make each other more likely, for example a team out-shooting its opponent and also winning more corners. If a bookmaker prices the legs as unrelated, you get more than fair value. Compare the bookmaker's builder price with the "bet at" price before you place it.</div></div>
+  <div class="card"><h3>🎯 Strongest stat legs <span class="muted small">72–90% model probability, no bookmaker price in the feed. Check your bookmaker.</span></h3>
+    <div class="scroll"><table><tr><th>Match</th><th>Leg</th><th class="n">Prob</th><th class="n">Fair odds</th><th class="n">Bet at</th><th></th></tr>
+    ${strongTop.map(({fx,m})=>`<tr><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fmtTime(fx.ts)}</div></td><td>${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}</td>
+    <td class="n">${pct(m.pm)}</td><td class="n">${m.fair.toFixed(2)}</td><td class="n"><b>${(m.fair*1.05).toFixed(2)}+</b></td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button></td></tr>`).join('')}</table></div></div>`;
+}
+function builderHTML(fx,b,i){
+  return `<div class="builder"><div class="hd"><span class="tag">${b.target.toUpperCase()}</span><b>${esc(fx.home)} v ${esc(fx.away)}</b><span class="muted small">${fx.league} · ${fmtTime(fx.ts)}</span>
+  <span class="grow"></span><button class="sm" onclick="addBuilder(${fx.id},${i})">Add to slip</button><button class="sm ghost" onclick="trackBuilder(${fx.id},${i})">Track</button></div>
+  ${b.legs.map(id=>{const m=fx.markets.find(x=>x.id===id)||mkt(id,fx);return `<div class="leg">✔ ${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}<span class="lp">${pct(m.pm)}</span></div>`}).join('')}
+  <div class="small" style="margin-top:6px">Hit rate <b>${pct(b.joint)}</b> · Fair odds <b>${(1/b.joint).toFixed(2)}</b> · Bet at <b class="pos">${(1.05/b.joint).toFixed(2)}+</b> ·
+  Correlation boost <b class="${b.lift>=1?'pos':'neg'}">${b.lift.toFixed(2)}×</b> <span class="muted">(independent pricing would be ${(1/b.ind).toFixed(2)})</span></div></div>`;
+}
+let openFx=new Set();
+function renderFixtures(){
+  const el=$('#s-fixtures');
+  if(!fixtures.length){el.innerHTML='<div class="card muted">Scan first.</div>';return}
+  const byL={};fixtures.forEach(f=>(byL[f.league]=byL[f.league]||[]).push(f));
+  el.innerHTML=Object.entries(byL).map(([lg,fs])=>`<h2>${lg}</h2>`+fs.map(fx=>{
+    const o=openFx.has(fx.id);const P=fx.P;
+    return `<div class="card"><div class="fx" onclick="toggleFx(${fx.id})"><span class="muted small" style="width:120px">${fmtTime(fx.ts)}</span>
+      <span class="t">${esc(fx.home)} ${fx.hp?formHTML(fx.hp.form):''} <span class="muted">v</span> ${esc(fx.away)} ${fx.ap?formHTML(fx.ap.form):''}</span>
+      ${fx.xi?'<span class="tag">XI CONFIRMED</span>':''}${fx.ev.status?.type==='inprogress'?'<span class="pill p-live">LIVE</span>':''}
+      ${P?`<span class="small muted">xG ${P.h.gExp.toFixed(2)}–${P.a.gExp.toFixed(2)}</span>`:`<span class="small neg">${esc(fx.err||'loading…')}</span>`}<span>${o?'▲':'▼'}</span></div>
+      ${o&&P?fixtureDetail(fx):''}</div>`}).join('')).join('');
+}
+function toggleFx(id){openFx.has(id)?openFx.delete(id):openFx.add(id);renderFixtures()}
+function fixtureDetail(fx){
+  const P=fx.P,rows=[['Goals (xG-blend)',P.h.gExp,P.a.gExp],['Shots on target',P.h.sot,P.a.sot],['Total shots',P.h.shots,P.a.shots],['Corners',P.h.corners,P.a.corners],
+    ['Fouls committed',P.h.fouls,P.a.fouls],['Fouls won',P.a.fouls,P.h.fouls],['Yellow cards',P.h.yc,P.a.yc],['GK saves',P.a.sot*(1-P.a.conv),P.h.sot*(1-P.h.conv)]];
+  const groups={};for(const m of fx.markets){const g=m.id.split('|')[0];(groups[g]=groups[g]||[]).push(m)}
+  const gname={RES:'Match result',DC:'Double chance',BTTS:'Both teams to score',TOT:'Match totals',TEAM:'Team props',MOST:'Team with most…',PL:'Player props'};
+  const mrow=m=>`<tr><td>${esc(m.label)}</td><td class="n">${pct(m.pm)}</td><td class="n">${m.fair.toFixed(2)}</td><td class="n">${m.odds?odd(m.odds):'<span class="muted">-</span>'}</td>
+    <td class="n ${m.edge>0?'pos':'neg'}">${m.edge!=null?(m.edge*100).toFixed(1)+'%':''}</td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button></td></tr>`;
+  const recent=p=>`<table class="small"><tr><th>Opp</th><th></th><th class="n">Score</th><th class="n">SoT</th><th class="n">Crn</th><th class="n">Fouls</th><th class="n">YC</th></tr>
+    ${p.rows.map(r=>`<tr><td>${esc(r.opp)}</td><td class="muted">${r.isH?'H':'A'}</td><td class="n">${r.score}</td><td class="n">${r.f.sot??'-'}–${r.a.sot??'-'}</td><td class="n">${r.f.corners??'-'}–${r.a.corners??'-'}</td><td class="n">${r.f.fouls??'-'}–${r.a.fouls??'-'}</td><td class="n">${r.f.yc??'-'}–${r.a.yc??'-'}</td></tr>`).join('')}</table>`;
+  return `<div style="margin-top:12px" class="grid2">
+    <div><h3>Projected stats</h3><table><tr><th>Stat</th><th class="n">${esc(fx.home)}</th><th class="n">${esc(fx.away)}</th><th class="n">Total</th></tr>
+      ${rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1].toFixed(2)}</td><td class="n">${r[2].toFixed(2)}</td><td class="n muted">${(r[1]+r[2]).toFixed(2)}</td></tr>`).join('')}</table>
+      ${(fx.builders||[]).map((b,i)=>builderHTML(fx,b,i)).join('')}
+      <h3 style="margin-top:12px">${esc(fx.home)}: last ${fx.hp.n} (for–against)</h3>${recent(fx.hp)}
+      <h3 style="margin-top:12px">${esc(fx.away)}: last ${fx.ap.n} (for–against)</h3>${recent(fx.ap)}</div>
+    <div class="scroll" style="max-height:900px">${Object.entries(groups).map(([g,ms])=>`<h3>${gname[g]||g}</h3><table><tr><th>Market</th><th class="n">Model</th><th class="n">Fair</th><th class="n">Odds</th><th class="n">Edge</th><th></th></tr>${ms.map(mrow).join('')}</table>`).join('')}</div></div>`;
+}
+let liveList=[];
+async function loadLive(){
+  try{const js=await api('/sport/football/events/live',20000);
+    liveList=(js?.events||[]).filter(e=>LIDS.has(e.tournament?.uniqueTournament?.id)&&S.leagues.includes(e.tournament.uniqueTournament.id));
+    await Promise.all(liveList.slice(0,30).map(async e=>{const st=parseStats(await api(`/event/${e.id}/statistics`,20000).catch(()=>null));
+      liveInfo[e.id]={...(liveInfo[e.id]||{}),ev:e,st,t:'inprogress',o:actualOutcome(e,st,liveInfo[e.id]?.ln),at:Date.now()}}));
+  }catch(e){console.warn('live',e)}
+  renderLive();renderLiveBadge();
+}
+function minuteOf(e){const st=e.status||{};if(st.code===31)return 'HT';
+  const t=e.time||{};if(t.currentPeriodStartTimestamp){let m=Math.floor((Date.now()/1000-t.currentPeriodStartTimestamp)/60)+(st.code===7?46:1);
+    const cap=st.code===7?90:45;return m>cap?cap+'+':m+"'"}return st.description||'LIVE'}
+function renderLiveBadge(){const n=liveList.length;const b=$('#liveBadge');b.style.display=n?'inline-block':'none';b.textContent=n}
+function renderLive(){
+  const el=$('#s-live');
+  const tracked=new Set(bets.filter(b=>['winning','losing','pending'].includes(b.status)).flatMap(b=>b.legs.map(l=>l.eventId)));
+  if(!liveList.length){el.innerHTML='<div class="card muted">No live matches in your selected leagues right now. This page refreshes every '+S.refresh+'s.</div>';return}
+  el.innerHTML=liveList.map(e=>{const li=liveInfo[e.id]||{},st=li.st;
+    const statRow=(n,k)=>{if(!st||st.h[k]==null)return'';const h=st.h[k],a=st.a[k],m=Math.max(h+a,1);
+      return `<div class="row"><b style="text-align:right">${h}</b><div class="bar r"><i style="width:${h/m*100}%"></i></div><span class="muted" style="text-align:center">${n}</span><div class="bar"><i style="width:${a/m*100}%"></i></div><b>${a}</b></div>`};
+    const my=bets.filter(b=>b.legs.some(l=>l.eventId===e.id)&&!['won','lost','void'].includes(b.status));
+    return `<div class="card"><div class="fx"><span class="pill p-live">${minuteOf(e)}</span><span class="t">${esc(e.homeTeam.shortName||e.homeTeam.name)} <b style="font-size:18px">${e.homeScore?.current??0} – ${e.awayScore?.current??0}</b> ${esc(e.awayTeam.shortName||e.awayTeam.name)}</span>
+      <span class="muted small">${esc(e.tournament?.uniqueTournament?.name||'')}</span>${tracked.has(e.id)?'<span class="tag">YOUR BET</span>':''}</div>
+      <div class="bars" style="margin-top:10px">${statRow('Possession %','poss')}${statRow('xG','xg')}${statRow('Shots on target','sot')}${statRow('Total shots','shots')}${statRow('Corners','corners')}${statRow('Fouls','fouls')}${statRow('Yellow cards','yc')}${statRow('GK saves','saves')}</div>
+      ${my.map(b=>`<div class="small" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--line)"><b>Your ${b.kind}</b> (${money(b.stake)} @ ${odd(b.odds)}): ${pillOf(b.status)}
+        ${b.legs.map((l,i)=>l.eventId===e.id?`<div style="margin:3px 0 0 12px">${pillOf(b.legState?.[i]||'pending')} ${esc(l.label)}${legProgress(l)}</div>`:'').join('')}</div>`).join('')}</div>`}).join('');
+}
+let betFilter='all';
+function renderBets(){
+  const el=$('#s-bets');
+  const list=bets.filter(b=>betFilter==='all'||b.source===betFilter);
+  const settled=list.filter(b=>['won','lost','void'].includes(b.status));
+  const won=settled.filter(b=>b.status==='won').length,lost=settled.filter(b=>b.status==='lost').length;
+  const staked=settled.filter(b=>b.status!=='void').reduce((s,b)=>s+b.stake,0);
+  const pl=settled.reduce((s,b)=>s+betPL(b),0);
+  const open=list.filter(b=>!['won','lost','void'].includes(b.status));
+  const exp=open.reduce((s,b)=>s+b.stake,0);
+  const ev=list.filter(b=>b.modelP).reduce((s,b)=>s+b.stake*(b.modelP*b.odds-1),0);
+  const winning=open.filter(b=>b.status==='winning').length,losing=open.filter(b=>b.status==='losing').length;
+  // cumulative P/L chart
+  const pts=settled.slice().sort((a,b)=>(a.settled||0)-(b.settled||0));let c=0;const ys=[0,...pts.map(b=>c+=betPL(b))];
+  const W=600,Hh=140,mn=Math.min(0,...ys),mx=Math.max(0.01,...ys),sx=i=>20+i*(W-30)/Math.max(1,ys.length-1),sy=v=>10+(mx-v)/(mx-mn||1)*(Hh-20);
+  const chart=ys.length>1?`<svg viewBox="0 0 ${W} ${Hh}" style="width:100%;height:${Hh}px"><line x1="20" x2="${W-10}" y1="${sy(0)}" y2="${sy(0)}" stroke="#2a3342" stroke-dasharray="3 3"/>
+    <polyline fill="none" stroke="${c>=0?'#2ecc71':'#ff5c5c'}" stroke-width="2" points="${ys.map((y,i)=>sx(i)+','+sy(y)).join(' ')}"/>
+    <text x="22" y="${sy(mx)+2}">${money(mx)}</text><text x="22" y="${sy(mn)-2}">${money(mn)}</text><text x="${W-60}" y="${Hh-2}">${ys.length-1} bets</text></svg>`:'<div class="muted small">The profit chart appears after your first bet settles.</div>';
+  el.innerHTML=`
+  <div class="chips" style="margin-bottom:12px">${[['all','All bets'],['mine','My bets'],['model','Model paper bets']].map(([k,n])=>`<span class="chip ${betFilter===k?'on':''}" onclick="betFilter='${k}';renderBets()">${n}</span>`).join('')}
+    <span class="grow"></span><button class="sm ghost" onclick="refreshBets()">↻ Refresh now</button></div>
+  <div class="kpis">
+    <div class="kpi"><div class="l">Profit / loss</div><div class="v ${pl>=0?'pos':'neg'}">${money(pl)}</div></div>
+    <div class="kpi"><div class="l">ROI</div><div class="v ${pl>=0?'pos':'neg'}">${staked?(pl/staked*100).toFixed(1)+'%':'-'}</div></div>
+    <div class="kpi"><div class="l">Won / lost</div><div class="v"><span class="pos">${won}</span> / <span class="neg">${lost}</span></div></div>
+    <div class="kpi"><div class="l">Strike rate</div><div class="v">${won+lost?pct(won/(won+lost)):'-'}</div></div>
+    <div class="kpi"><div class="l">Open now</div><div class="v">${open.length} <span class="small"><span class="pos">${winning}▲</span> <span class="neg">${losing}▼</span></span></div></div>
+    <div class="kpi"><div class="l">At risk</div><div class="v">${money(exp)}</div></div>
+    <div class="kpi"><div class="l">Expected profit (model)</div><div class="v ${ev>=0?'pos':'neg'}">${money(ev)}</div></div>
+  </div>
+  <div class="card"><h3>Cumulative profit</h3>${chart}</div>
+  <div class="card"><h3>Bets</h3>${list.length?`<table><tr><th>Status</th><th>Bet</th><th class="n">Odds</th><th class="n">Stake</th><th class="n">Model</th><th class="n">P/L</th><th></th></tr>
+  ${list.map(b=>`<tr><td>${pillOf(b.status)}<div class="muted small">${b.kind}${b.source==='model'?' · model':''}</div></td>
+    <td>${b.legs.map((l,i)=>{const li=liveInfo[l.eventId];const sc=li&&li.t!=='notstarted'?` <span class="muted">${li.ev.homeScore?.current??''}-${li.ev.awayScore?.current??''}${li.t==='inprogress'?' '+minuteOf(li.ev):' FT'}</span>`:'';
+      return `<div class="small">${pillOf(b.legState?.[i]||'pending')} ${esc(l.label)} <span class="muted">· ${esc(l.match)}</span>${sc}${legProgress(l)}</div>`}).join('')}${b.voidNote?'<div class="small" style="color:var(--warn)">A leg was void. Check your bookmaker\'s rules for the actual payout.</div>':''}</td>
+    <td class="n">${odd(b.odds)}</td><td class="n">${money(b.stake)}</td><td class="n muted">${b.modelP?pct(b.modelP):''}</td>
+    <td class="n ${betPL(b)>0?'pos':betPL(b)<0?'neg':''}">${['won','lost'].includes(b.status)?money(betPL(b)):b.status==='void'?'£0.00':'<span class="muted">to win '+money(b.stake*(b.odds-1))+'</span>'}</td>
+    <td><span class="x" onclick="delBet('${b.id}')">✕</span></td></tr>`).join('')}</table>`:'<div class="muted">No bets yet. Add picks to the slip and click "Track this bet".</div>'}</div>`;
+}
+function legProgress(l){ // show current count vs line for live stat legs
+  const li=liveInfo[l.eventId];if(!li||li.t==='notstarted')return'';const m=mkt(l.mid,l.names);if(!m)return'';const p=l.mid.split('|');let v=null,line=null;
+  if(p[0]==='TOT'){v=getStat(li.o,p[1],'t');line=p[3]}else if(p[0]==='TEAM'){v=getStat(li.o,p[2],p[1]);line=p[4]}
+  else if(p[0]==='MOST'){const h=getStat(li.o,p[1],'h'),a=getStat(li.o,p[1],'a');return h==null?'':` <span class="tag">${h}–${a}</span>`}
+  else if(p[0]==='PL'){const pl=li.o.players?.[p[1]];return pl?` <span class="tag">${pl[p[2]]}/${p[3]}</span>`:''}
+  return v==null?'':` <span class="tag">${v} / ${line}</span>`;
+}
+function renderSettings(){
+  const el=$('#s-settings');const f=(k,l,t='number',step='any')=>`<div><label>${l}</label><input data-k="${k}" type="${t}" step="${step}" value="${esc(S[k])}"></div>`;
+  el.innerHTML=`<div class="card"><h3>Settings</h3><div class="grid2">
+    ${f('bankroll','Bankroll (£)')}${f('unit','Default stake / unit (£)')}
+    ${f('kelly','Kelly fraction (0.25 = quarter Kelly, safer)')}${f('minEdge','Minimum edge for value picks (0.05 = 5%)')}
+    ${f('trust','Model trust vs bookmaker on priced markets (0–1)')}${f('maxOdds','Max odds for value singles')}
+    ${f('formN','Recent matches per team')}${f('days','Days ahead to scan')}
+    ${f('sims','Simulations per match')}${f('refresh','Live refresh (seconds)')}
+    <div><label>Player props (extra requests for lineups)</label><select data-k="players"><option value="true" ${S.players?'selected':''}>On</option><option value="false" ${!S.players?'selected':''}>Off</option></select></div>
+    ${f('apiBase','API base URL','text')}
+  </div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="saveSettings()">Save</button>
+  <button class="ghost" onclick="exportBets()">Export bets</button><button class="ghost" onclick="$('#imp').click()">Import bets</button>
+  <input id="imp" type="file" accept=".json" style="display:none" onchange="importBets(this)">
+  <button class="ghost" onclick="clearCache()">Clear stats cache (${Object.keys(evCache).length} matches)</button></div></div>
+  <div class="card small muted"><h3>How to use this profitably</h3>
+  <ul><li><b>Value only.</b> A bet is good only if the bookmaker's odds are higher than the fair odds. A 90% leg at 1.05 still loses money.</li>
+  <li><b>Shop around.</b> Prop and builder prices vary a lot between bookmakers. The "bet at" price is your minimum.</li>
+  <li><b>Stake small and flat, or use quarter Kelly.</b> Even a +5% edge has long losing runs. Judge the model over 200+ bets, not one weekend.</li>
+  <li><b>Paper-trade first.</b> Use "Track all as 1u paper bets" for a few weeks and check the Model ROI before you stake real money.</li>
+  <li><b>Check team news.</b> The model doesn't know about injuries, rotation or a manager change. Lineups (shown as XI CONFIRMED) appear about 1 hour before kick-off. Rescan then for the most accurate player props.</li></ul></div>`;
+}
+function saveSettings(){document.querySelectorAll('#s-settings [data-k]').forEach(i=>{const k=i.dataset.k;let v=i.value;
+  if(k==='players')v=v==='true';else if(typeof DEF[k]==='number')v=+v;S[k]=v});store.set('settings',S);toast('Saved. Rescan to apply model changes.');restartTimer()}
+function exportBets(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(bets,null,1)],{type:'application/json'}));a.download='betlab-bets.json';a.click()}
+function importBets(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{const arr=JSON.parse(t);if(!Array.isArray(arr))throw 0;const ids=new Set(bets.map(b=>b.id));
+  bets=[...arr.filter(b=>!ids.has(b.id)),...bets];saveBets();renderBets();toast('Imported')}).catch(()=>toast('Invalid file'))}
+function clearCache(){evCache={};lnCache={};store.set('ev',{});store.set('ln',{});renderSettings()}
+function toast(t){const d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1c2330;border:1px solid #3fb6ff;padding:10px 16px;border-radius:10px;z-index:99';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
+function renderChips(){$('#leagueChips').innerHTML=LEAGUES.map(l=>`<span class="chip ${S.leagues.includes(l.id)?'on':''}" onclick="toggleLeague(${l.id})">${l.name}</span>`).join('')}
+function toggleLeague(id){S.leagues=S.leagues.includes(id)?S.leagues.filter(x=>x!==id):[...S.leagues,id];store.set('settings',S);renderChips()}
+function renderAll(){renderPicks();renderFixtures();renderBets();renderSlip();if(!$('#s-settings').innerHTML)renderSettings()}
+document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
+  document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='s-'+t.dataset.t));
+  if(t.dataset.t==='live')loadLive();if(t.dataset.t==='settings')renderSettings();if(t.dataset.t==='bets')renderBets()});
+$('#scanBtn').onclick=scan;
+let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
+renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
+</script>
+</body>
+</html>

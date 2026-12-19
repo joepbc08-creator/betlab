@@ -1,1 +1,57 @@
-# betlab
+# BetLab: football stats betting research
+
+Covers the Premier League, Championship, LaLiga, Bundesliga and Ligue 1, using live data from SofaScore.
+
+## Run it (on your own computer)
+
+1. Install Node.js 18+ (https://nodejs.org).
+2. Put `index.html` and `server.js` in one folder.
+3. Run:
+
+```bash
+node server.js
+```
+
+4. Open http://localhost:8787 and click **Scan fixtures**.
+
+`server.js` serves the page and forwards requests to SofaScore with browser-like headers. You can also open `index.html` straight from disk, which calls SofaScore directly from your browser. If SofaScore refuses that, use the server.
+
+SofaScore blocks most cloud and datacenter IPs, so run this from a home or mobile connection.
+
+## Use it on any device (phone, tablet, laptop)
+
+**Option A: host it online (works anywhere).** Upload `index.html`, `manifest.json` and the three `icon-*.png` files to any static web host (HostingVibe, Hostinger, GitHub Pages, Netlify). Each device's browser fetches SofaScore directly over its own home or mobile connection, so no server is needed. Then on your phone:
+- iPhone: open the link in Safari → Share → **Add to Home Screen**.
+- Android: open it in Chrome → ⋮ → **Install app** / **Add to Home screen**.
+
+**Option B: phones on your home Wi-Fi.** Run `node server.js` on your computer. It prints a line such as `on your Wi-Fi: http://192.168.1.20:8787`. Open that address on any phone or tablet on the same Wi-Fi.
+
+Bets and settings are saved in each device's browser. To move them to another device, use **Settings → Export bets / Import bets**.
+
+## What it does
+
+| Tab | What you get |
+|---|---|
+| **Top picks** | Value singles (model vs bookmaker odds, edge %, Kelly stake), bet builders (Safe / Medium / Long shot) and the strongest stat legs |
+| **Fixtures & research** | Each match's projected goals, shots on target, shots, corners, fouls committed and won, cards and GK saves; every market's probability and fair odds; each team's last matches (for–against) |
+| **Live** | Live scores and stat bars for your leagues; your bets on each match marked WINNING / LOSING leg by leg |
+| **My bets** | Auto-settled WON / LOST / VOID, live progress such as "5 / 8.5 SoT", P/L, ROI, strike rate, money at risk, model-expected profit, cumulative profit chart, export/import |
+
+Markets: 1X2, double chance, BTTS, goals O/U, match and team totals for SoT / corners / fouls / fouls won / cards / saves, "team with most" (SoT, corners, fouls, cards), and player props (1+/2+ shots on target, fouls committed, fouls won).
+
+## The model
+
+1. **Data.** Each team's last 8 league matches (weighted toward recent games) from SofaScore: match statistics plus per-player lineup stats. Finished matches are cached in the browser.
+2. **Projection.** Expected stat = league average × (team's rate ÷ league avg) × (opponent's concession rate ÷ league avg) × home advantage. Small samples are pulled toward the league average.
+3. **Simulation.** 10,000 simulated matches each. Goals come from shots on target × conversion, so SoT, goals and saves stay consistent. A shared tempo factor drives fouls and cards, and a shared openness factor drives shots and corners. Player props come from each player's share of the team's shots and fouls.
+4. **Bet builders.** Legs are priced jointly over the same simulations, so correlation is counted. Builders use one leg per theme (goals / shots / discipline / corners) to avoid stacking duplicates, for example "A fouls won" = "B fouls committed".
+5. **Value.** Where SofaScore lists odds (1X2, BTTS, goals, corners), the model is blended with the bookmaker's margin-free price (adjustable "model trust"). A bet is flagged only when the edge is ≥ 5%.
+
+## Read this before staking real money
+
+- Nothing guarantees profit. The edge in betting is small, and a +5% edge still has long losing streaks.
+- A bet is only profitable at odds **above** the fair odds. Use the "Bet at X+" price as your minimum and shop between bookmakers.
+- The model doesn't know about injuries, suspensions, rotation or new managers. Rescan about 1 hour before kick-off, when lineups are confirmed (XI CONFIRMED tag).
+- Paper-trade first: click **Track all as 1u paper bets** for a few weeks and check the Model paper bets ROI.
+- Bookmaker card markets often count reds as 2 cards. BetLab counts yellow cards.
+- 18+. Gamble responsibly: BeGambleAware.org.
