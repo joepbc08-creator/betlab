@@ -1,0 +1,331 @@
+'use strict';
+/* BetLab extras: tipster picks, horse racing, bookmaker odds comparison and the Daily picks page.
+   Loaded after the main script in index.html and uses its globals (S, fixtures, bets, mkt, jointProb, ...). */
+
+/* ============================== DATA FEED (GitHub Actions → data branch) ============================== */
+function dataBase(){
+  if(S.dataBase)return S.dataBase.replace(/\/?$/,'/');
+  if(location.hostname.endsWith('github.io')){const owner=location.hostname.split('.')[0],repo=location.pathname.split('/')[1]||'betlab';
+    return `https://raw.githubusercontent.com/${owner}/${repo}/data/`}
+  return 'https://raw.githubusercontent.com/joepbc08-creator/betlab/data/';
+}
+let feed={tips:null,racing:null,err:null,loading:null};
+async function loadFeed(force){
+  if(feed.loading)return feed.loading;
+  if(!force&&feed.tips&&Date.now()-feed.at<10*60e3)return;
+  feed.loading=(async()=>{
+    try{
+      const get=async f=>{const r=await fetch(dataBase()+f+'?t='+Math.floor(Date.now()/3e5),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+' '+f);return r.json()};
+      const [t,r]=await Promise.all([get('tips.json'),get('racing.json')]);
+      feed.tips=t;feed.racing=r;feed.err=null;feed.at=Date.now();analyseRacing();
+    }catch(e){feed.err=String(e.message||e)}
+    finally{feed.loading=null}
+  })();
+  return feed.loading;
+}
+
+/* ============================== DIFFICULTY ============================== */
+const DIFF=[{k:'Easy',min:0.55,c:'won'},{k:'Medium',min:0.30,c:'pending'},{k:'Hard',min:0.12,c:'void'},{k:'Almost impossible',min:0,c:'lost'}];
+const diffOf=p=>DIFF.find(d=>p>=d.min);
+const diffPill=p=>{const d=diffOf(p);return `<span class="pill p-${d.c}" title="about ${pct(p)} chance">${d.k.toUpperCase()}</span>`};
+// Bookmakers build in a margin (more for multiples and builders), so implied chance is shaded down.
+const impliedP=(odds,legs=1)=>odds?Math.min(0.97,(1/odds)*Math.pow(0.95,Math.max(1,legs))):null;
+
+/* ============================== NAME MATCHING ============================== */
+const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
+  .replace(/\b(fc|afc|cf|sc|ac|club|de|the|cd|ud|rc|sd|ss|as|calcio|1\.)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim();
+const ALIAS={'man utd':'manchester united','man united':'manchester united','man city':'manchester city','spurs':'tottenham hotspur','wolves':'wolverhampton wanderers',
+  'nottm forest':'nottingham forest','forest':'nottingham forest','newcastle':'newcastle united','west ham':'west ham united','brighton':'brighton hove albion',
+  'la coruna':'deportivo','deportivo la coruna':'deportivo','athletic bilbao':'athletic','atletico madrid':'atletico','atleti':'atletico','inter':'internazionale',
+  'psg':'paris saint germain','gladbach':'borussia monchengladbach','leverkusen':'bayer leverkusen','dortmund':'borussia dortmund','c palace':'crystal palace',
+  'qpr':'queens park rangers','west brom':'west bromwich albion','sheff utd':'sheffield united','sheff wed':'sheffield wednesday','betis':'real betis'};
+const teamKey=s=>{const n=norm(s);return ALIAS[n]||n};
+function sameTeam(a,b){const x=teamKey(a),y=teamKey(b);if(!x||!y)return false;if(x===y||x.includes(y)||y.includes(x))return true;
+  const xs=x.split(' ').filter(w=>w.length>3),ys=new Set(y.split(' ').filter(w=>w.length>3));return xs.some(w=>ys.has(w))}
+const fxNames=fx=>[fx.home,fx.away,fx.ht?.name,fx.at?.name];
+function findFixture(home,away,eventName){
+  if((!home||!away)&&eventName){const m=String(eventName).split(/\s+(?:v|vs|vs\.|-)\s+/i);if(m.length===2){home=m[0];away=m[1]}}
+  if(!home&&!away)return null;
+  return fixtures.find(fx=>fx.markets&&(sameTeam(home,fx.home)||sameTeam(home,fx.ht?.name))&&(sameTeam(away,fx.away)||sameTeam(away,fx.at?.name)))
+    ||fixtures.find(fx=>fx.markets&&((sameTeam(home,fx.home)||sameTeam(home,fx.ht?.name))||(sameTeam(away,fx.away)||sameTeam(away,fx.at?.name)))&&home&&away);
+}
+const surname=s=>norm(s).split(' ').filter(Boolean).pop()||'';
+function findPlayer(fx,name){
+  const sn=surname(name),full=norm(name);if(!sn)return null;
+  for(const sd of ['h','a'])for(const pl of (sd==='h'?fx.hp:fx.ap)?.players||[]){
+    const pn=norm(pl.name);if(pn===full||surname(pl.name)===sn||pn.includes(sn))return {pl,sd};}
+  return null;
+}
+
+/* ============================== TIP → MODEL MARKETS ============================== */
+// Returns a list of BetLab market ids for one tipster leg, or null when the bet isn't one the model prices.
+function mapLeg(leg){
+  const fx=findFixture(leg.home,leg.away,leg.event);if(!fx)return null;
+  const sel=String(leg.selection||''),s=norm(sel),mk=String(leg.market||'').toUpperCase(),title=norm(leg.title||'');
+  const sideOf=t=>sameTeam(t,fx.home)||sameTeam(t,fx.ht?.name)?'h':sameTeam(t,fx.away)||sameTeam(t,fx.at?.name)?'a':null;
+  const line=(str,def)=>{const m=String(str).match(/(\d+(?:\.\d+)?)/);return m?+m[1]:def};
+  const ou=/under/.test(s)?'U':'O';
+  const ids=[];
+  const player=(st,n)=>{const f=findPlayer(fx,sel.replace(/\b(to|have|commit|be|fouled|shots?|on|target|or more|\d\+?)\b/gi,' '))||(leg.player&&findPlayer(fx,leg.player));
+    if(!f)return null;const key=f.pl.id+'|'+st;fx.shares[key]=fx.shares[key]??f.pl.s[st];
+    return `PL|${f.pl.id}|${st}|${n}|${f.sd}|${String(f.pl.name).replace(/[|'"\\<>]/g,' ')}`};
+  let m;
+  if(mk){
+    if(mk==='MATCH_ODDS'){const sd=/^draw$/i.test(sel)?'x':sideOf(sel);if(sd)ids.push('RES|'+sd)}
+    else if(mk==='MATCH_ODDS_AND_BOTH_TEAMS_TO_SCORE'){const sd=sideOf(sel);if(sd)ids.push('RES|'+sd,'BTTS|Y')}
+    else if(mk==='BOTH_TEAMS_TO_SCORE')ids.push(/^no/i.test(sel)?'BTTS|N':'BTTS|Y');
+    else if((m=mk.match(/^OVER_UNDER_(\d)(\d)$/)))ids.push(`TOT|g|${ou}|${line(sel,+(m[1]+'.'+m[2]))}`);
+    else if((m=mk.match(/^(HOME|AWAY)_TEAM_OVER\/UNDER_([\d.]+)_GOALS$/)))ids.push(`TEAM|${m[1]==='HOME'?'h':'a'}|g|${ou}|${line(sel,+m[2])}`);
+    else if((m=mk.match(/^TOTAL_CORNERS_([\d.]+)$/)))ids.push(`TOT|corners|${ou}|${line(sel,+m[1])}`);
+    else if((m=mk.match(/^(HOME|AWAY)_TEAM_TOTAL_CARDS_([\d.]+)$/)))ids.push(`TEAM|${m[1]==='HOME'?'h':'a'}|yc|${ou}|${line(sel,+m[2])}`);
+    else if((m=mk.match(/^TOTAL_CARDS_([\d.]+)$/)))ids.push(`TOT|yc|${ou}|${line(sel,+m[1])}`);
+    else if((m=mk.match(/^TEAM_TO_HAVE_(\d+)_OR_MORE_SHOTS_ON_TARGET$/))){const sd=sideOf(sel);if(sd)ids.push(`TEAM|${sd}|sot|O|${+m[1]-0.5}`)}
+    else if((m=mk.match(/^PLAYER_TO_HAVE_(\d+)_OR_MORE_SHOTS_ON_TARGET$/))){const id=player('sot',+m[1]);if(id)ids.push(id)}
+    else if((m=mk.match(/^PLAYER_TO_COMMIT_(\d+)_OR_MORE_FOULS$/))){const id=player('fc',+m[1]);if(id)ids.push(id)}
+    else if((m=mk.match(/^PLAYER_TO_BE_FOULED_(\d+)_OR_MORE_TIMES$/))){const id=player('fw',+m[1]);if(id)ids.push(id)}
+    else if(mk==='DOUBLE_CHANCE'){const sd=sideOf(sel.replace(/or draw|draw or/i,''));if(sd)ids.push(sd==='h'?'DC|1X':'DC|X2')}
+    else return null;
+    return ids.length?{fx,ids}:null;
+  }
+  // free-text selections (freesupertips)
+  if((m=s.match(/^(.+?) to win to nil$/))){const sd=sideOf(m[1]);if(sd)ids.push('RES|'+sd,`TEAM|${sd==='h'?'a':'h'}|g|U|0.5`)}
+  else if((m=s.match(/^(.+?) and both teams to score$/))){const sd=sideOf(m[1]);if(sd)ids.push('RES|'+sd,'BTTS|Y')}
+  else if((m=s.match(/^(.+?) to win$/))){const sd=sideOf(m[1]);if(sd)ids.push('RES|'+sd)}
+  else if((m=s.match(/^(.+?) double chance/))){const sd=sideOf(m[1]);if(sd)ids.push(sd==='h'?'DC|1X':'DC|X2')}
+  else if(/^both teams to score( yes)?$/.test(s))ids.push('BTTS|Y');
+  else if((m=s.match(/^(over|under) (\d+(?: \d+)?) (?:match )?goals$/)))ids.push(`TOT|g|${m[1]==='under'?'U':'O'}|${+m[2].replace(' ','.')}`);
+  else if((m=s.match(/^(.+?) (over|under) (\d+(?: \d+)?) team goals$/))){const sd=sideOf(m[1]);if(sd)ids.push(`TEAM|${sd}|g|${m[2]==='under'?'U':'O'}|${+m[3].replace(' ','.')}`)}
+  else if((m=s.match(/^(over|under) (\d+(?: \d+)?) (?:match )?corners$/)))ids.push(`TOT|corners|${m[1]==='under'?'U':'O'}|${+m[2].replace(' ','.')}`);
+  else return null;
+  return ids.length?{fx,ids}:null;
+}
+// Model chance for a whole tip; legs on the same match are priced jointly so their correlation counts.
+function modelTip(tip){
+  const maps=tip.legs.map(mapLeg);const ok=maps.filter(Boolean);
+  if(!ok.length)return {covered:0,of:tip.legs.length,p:null};
+  const by=new Map();for(const m of ok){const a=by.get(m.fx)||[];a.push(...m.ids);by.set(m.fx,a)}
+  let p=1;for(const [fx,ids] of by){const u=[...new Set(ids)];const jp=jointProb(fx,u);p*=jp??0}
+  return {covered:ok.length,of:tip.legs.length,p,maps};
+}
+
+/* ============================== TIP RATING ============================== */
+function rateTips(){
+  const tips=(feed.tips?.tips||[]).filter(t=>t.sport==='football'&&(!t.start||Date.parse(t.start)>Date.now()-3*3600e3));
+  // the same selection backed by more than one tipster counts as extra support
+  const selKey=l=>norm(l.event)+'|'+norm(l.selection);const count=new Map();
+  for(const t of tips)for(const k of new Set(t.legs.map(selKey)))count.set(k,(count.get(k)||0)+1);
+  return tips.map(t=>{
+    const nLegs=Math.max(1,t.legs.length);const imp=impliedP(t.odds,nLegs);
+    const mt=fixtures.length?modelTip(t):{covered:0,of:t.legs.length,p:null};
+    const full=mt.p!=null&&mt.covered===mt.of;
+    const p=full?mt.p:imp;
+    const edge=full&&t.odds?mt.p*t.odds-1:null;
+    const backers=Math.max(...t.legs.map(l=>count.get(selKey(l))||1),1);
+    // for partly modelled tips, compare the legs the model can price with those legs' own odds
+    let partEdge=null;
+    if(!full&&mt.p!=null&&mt.maps){const cov=t.legs.filter((l,j)=>mt.maps[j]);if(cov.length&&cov.every(l=>l.odds))partEdge=mt.p/cov.reduce((a,l)=>a*impliedP(l.odds),1)-1}
+    // keep almost-impossible longshots only when there is a real case: model value or more than one tipster on it
+    const keepLong=(edge!=null&&edge>0.05)||backers>1||(partEdge!=null&&partEdge>0.15);
+    const score=(p??0.2)*(1+Math.max(-0.5,edge??0))*(backers>1?1.15:1)*(full?1.05:1);
+    return {...t,p,imp,model:mt,full,edge,partEdge,backers,show:p==null||p>=0.12||keepLong,score};
+  }).sort((a,b)=>b.score-a.score);
+}
+function tipHTML(t,i){
+  const mt=t.model;
+  const check=t.full?(t.edge>0.05?`<span class="pos">Model agrees: ${pct(t.model.p)} chance vs ${pct(t.imp)} implied (+${(t.edge*100).toFixed(0)}% value)</span>`
+      :t.edge>-0.08?`<span class="muted">Model roughly agrees: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`
+      :`<span class="neg">Model is less keen: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`)
+    :mt.covered?`<span class="muted">Model checked ${mt.covered} of ${mt.of} legs${t.partEdge!=null?`: ${t.partEdge>0?'<span class="pos">likes them</span>':'less keen on them'} (${t.partEdge>0?'+':''}${(t.partEdge*100).toFixed(0)}%)`:''}</span>`:`<span class="muted">Not covered by the model (league or market not modelled)</span>`;
+  return `<div class="builder"><div class="hd">${t.p!=null?diffPill(t.p):''}<b>${esc(t.title)}</b><span class="grow"></span>
+    <b>${t.odds?odd(t.odds):''}</b>${t.bookie?`<span class="muted small">${esc(t.bookie)}</span>`:''}</div>
+    <div class="small muted">${esc(t.src)}${t.expert?' · '+esc(t.expert):''} · ${esc(t.kind)}${t.start?' · '+fmtTime(Date.parse(t.start)/1000):''}${t.backers>1?` · <b class="pos">backed by ${t.backers} tipsters</b>`:''}</div>
+    ${t.narrative?`<div class="small" style="margin:6px 0">${esc(t.narrative)}</div>`:''}
+    ${t.legs.map((l,j)=>`<div class="leg" style="display:block"><div>✔ <b>${esc(l.selection)}</b> ${l.marketName&&!/^match odds$/i.test(l.marketName)?`<span class="muted">(${esc(l.marketName)})</span>`:''} <span class="muted small">· ${esc(l.event)}</span>${l.odds?` <span class="muted small">@ ${odd(l.odds)}</span>`:''}${mt.maps?.[j]?'<span class="tag">MODELLED</span>':''}</div>
+      ${l.reason?`<div class="small muted" style="margin:2px 0 0 16px">${esc(l.reason)}</div>`:''}</div>`).join('')}
+    <div class="small" style="margin-top:6px">${check}</div>
+    <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${mt.maps&&mt.covered===mt.of?`<button class="sm" onclick="tipToSlip(${i})">Add to slip</button>`:''}
+      <button class="sm ghost" onclick="trackTip(${i})">Track</button><a class="small" href="${esc(t.url)}" target="_blank" rel="noopener">Full write-up ↗</a></div></div>`;
+}
+let ratedTips=[];
+function tipToSlip(i){const t=ratedTips[i];if(!t?.model?.maps)return;for(const m of t.model.maps)if(m)for(const id of m.ids)addToSlip(m.fx.id,id);toast('Added to the slip')}
+function trackTip(i){
+  const t=ratedTips[i];if(!t)return;
+  const o=+prompt(`Odds you got for "${t.title}"?`,t.odds||'');if(!o)return;
+  const legs=[];
+  t.legs.forEach((l,j)=>{const m=t.model.maps?.[j];
+    if(m)for(const id of m.ids){const x=mkt(id,m.fx);legs.push({eventId:m.fx.id,mid:id,label:x.label,names:{home:m.fx.home,away:m.fx.away},match:`${m.fx.home} v ${m.fx.away}`,ts:m.fx.ts})}
+    else legs.push({kind:'text',label:l.selection+(l.marketName?` (${l.marketName})`:''),match:l.event,manual:'pending'})});
+  addBet({legs,odds:o,stake:S.unit,modelP:t.full?t.model.p:null,kind:legs.length>1?'builder':'single',source:'tipster',tipSrc:t.src});
+  toast(legs.some(l=>l.kind==='text')?'Tracked. Legs the model cannot check get Won/Lost buttons in My bets.':'Tracked');
+}
+
+/* ============================== HORSE RACING MODEL ============================== */
+const fracDec=f=>{if(!f)return null;if(/^evens?$/i.test(f))return 2;const m=String(f).match(/^(\d+)\/(\d+)$/);return m?1+m[1]/m[2]:num(f)};
+const normHorse=s=>norm(String(s).replace(/\((ire|fr|gb|usa|ger|nz|aus|ity|spa)\)/i,''));
+function racingBackers(){
+  const map=new Map();
+  for(const t of feed.tips?.tips||[]){if(t.sport!=='racing')continue;
+    for(const l of t.legs){const k=normHorse(l.selection);if(!k)continue;const a=map.get(k)||[];a.push(`${t.src}${t.kind?' ('+t.kind+')':''}`);map.set(k,a)}}
+  return map;
+}
+function placeTerms(r){ // UK each-way terms
+  const n=r.rides.filter(x=>x.status!=='NONRUNNER').length;
+  if(n<5)return {places:1,frac:0};if(n<8)return {places:2,frac:1/4};
+  if(r.handicap&&n>=16)return {places:4,frac:1/4};if(r.handicap&&n>=12)return {places:3,frac:1/4};return {places:3,frac:1/5};
+}
+function analyseRacing(){
+  if(!feed.racing)return;const backers=racingBackers();
+  for(const r of feed.racing.races){
+    const run=r.rides.filter(x=>x.status!=='NONRUNNER'&&x.horse);
+    const terms=placeTerms(r);r.terms=terms;
+    let tot=0;for(const x of run){x.dec=fracDec(x.odds);x.open=fracDec(x.hist?.[0])||x.dec;if(x.dec)tot+=1/x.dec}
+    const top=(r.verdictTop||[]).map(normHorse);
+    for(const x of run){
+      const why=[];let f=0;const q=x.dec?(1/x.dec)/tot:1/run.length;
+      if(x.dec&&x.open&&x.open>x.dec*1.15){f+=0.12;why.push(`Backed: ${x.hist?.[0]} → ${x.odds}`)}
+      else if(x.dec&&x.open&&x.dec>x.open*1.25){f-=0.10;why.push(`Drifting: ${x.hist?.[0]} → ${x.odds}`)}
+      const rec=(x.recent||[]).slice(0,3).filter(p=>p.pos);
+      if(rec.length){const sc=rec.reduce((s,p)=>s+(p.pos===1?1:p.pos<=3?0.6:p.pos<=5?0.25:0),0)/rec.length;f+=0.3*(sc-0.35);
+        if(sc>=0.6)why.push(`Strong form: ${rec.map(p=>p.pos+'/'+p.of).join(', ')}`)}
+      if(x.stars!=null){f+=0.05*(x.stars-3);if(x.stars>=4)why.push(`${x.stars}★ rating`)}
+      const ti=top.indexOf(normHorse(x.horse));if(ti>=0){f+=[0.15,0.07,0.04][ti]||0;why.push(`Sporting Life verdict #${ti+1}`)}
+      const b=backers.get(normHorse(x.horse));if(b){f+=0.12*Math.min(2,b.length);why.push('Tipped by '+[...new Set(b)].join(', '))}
+      if(x.lastRan!=null&&x.lastRan>150){f-=0.05;why.push(`Off ${x.lastRan} days`)}
+      if(x.life&&x.life.runs>=3&&x.life.wins/x.life.runs>=0.3)why.push(`Won ${x.life.wins} of ${x.life.runs}`);
+      x.q=q;x.f=f;x.why=why;
+    }
+    let s=0;for(const x of run){x.p=x.q*Math.exp(x.f);s+=x.p}for(const x of run)x.p/=s;
+    // place chances: sample finishing orders in proportion to win chances
+    const N=4000,pl=new Map(run.map(x=>[x,0]));
+    for(let i=0;i<N;i++){let pool=run.slice(),w=pool.map(x=>x.p),tw=w.reduce((a,b)=>a+b,0);
+      for(let k=0;k<terms.places&&pool.length;k++){let u=Math.random()*tw,j=0;while(j<pool.length-1&&(u-=w[j])>0)j++;
+        pl.set(pool[j],pl.get(pool[j])+1);tw-=w[j];pool.splice(j,1);w.splice(j,1)}}
+    for(const x of run){x.pp=pl.get(x)/N;x.value=x.dec?x.p*x.dec-1:null;
+      x.ewValue=x.dec&&terms.frac?((x.p*x.dec+x.pp*(1+(x.dec-1)*terms.frac))/2)-1:null;
+      const signals=x.why.filter(w=>!/^Drifting|^Off/.test(w)).length;
+      // edge = how much more likely BetLab rates the horse than the market does (bookmaker margin removed)
+      x.edge=x.p/x.q-1;
+      x.rating=x.edge>=0.25&&signals>=2?'A':x.edge>=0.10&&signals>=1?'B':signals>=1&&x.edge>0?'C':null;
+      x.ew=x.dec>=6&&terms.places>=2&&x.pp>=0.3&&x.edge>0}
+    r.order=run.slice().sort((a,b)=>b.p-a.p);
+    r.done=r.rides.some(x=>x.pos);
+  }
+}
+let raceFilter='upcoming';
+function renderRacing(){
+  const el=$('#s-racing');
+  if(!feed.racing){el.innerHTML=`<div class="card">${feed.err?`<div class="banner">Couldn't load racecards: ${esc(feed.err)}.<br>The racing feed updates every 30 minutes from GitHub. If you just set it up, the first update may not have run yet.</div>`:'Loading racecards…'}</div>`;loadFeed().then(()=>feed.racing&&renderRacing());return}
+  const now=Date.now();let races=feed.racing.races.slice().sort((a,b)=>Date.parse(a.start)-Date.parse(b.start));
+  if(raceFilter==='upcoming')races=races.filter(r=>!r.done&&Date.parse(r.start)>now-15*60e3);else if(raceFilter==='results')races=races.filter(r=>r.done);
+  el.innerHTML=`<div class="chips" style="margin-bottom:12px">${[['upcoming','Upcoming'],['all','All today'],['results','Results']].map(([k,n])=>`<span class="chip ${raceFilter===k?'on':''}" onclick="raceFilter='${k}';renderRacing()">${n}</span>`).join('')}
+    <span class="grow"></span><span class="small muted">Racecards updated ${new Date(feed.racing.updated).toLocaleTimeString()}</span></div>
+    ${races.length?races.map(raceHTML).join(''):'<div class="card muted">No races here right now. UK and Irish cards appear each morning.</div>'}
+    <div class="card small muted">How ratings work: each horse starts from its bookmaker price with the bookmaker's margin removed. BetLab then adjusts it for market moves (backed or drifting), recent finishing positions, the star rating, the Sporting Life verdict and tipster picks. <b>Edge</b> is how much more likely BetLab rates the horse than the market does. <b>A</b> = edge of 25%+ with at least two supporting signals, <b>B</b> = 10%+ with support, <b>C</b> = supported with a small edge. Each-way picks are 5/1 or bigger with a 30%+ chance of placing and a positive edge. Racing prices include a big margin, so take the best price you can find, or Betfair Exchange.</div>`;
+}
+function raceHTML(r){
+  const ri=feed.racing.races.indexOf(r);
+  const rows=r.order.map((x,k)=>`<tr${r.done&&x.pos===1?' style="background:#123d26"':''}><td class="n">${r.done?(x.pos||'-'):k+1}</td>
+    <td><b>${esc(x.horse)}</b>${x.rating?` <span class="tag">${x.rating}</span>`:''}${x.ew?' <span class="tag">E/W</span>':''}<div class="muted small">${esc(x.jockey||'')} · ${esc(x.trainer||'')}${x.form?' · form '+esc(x.form):''}</div>
+      ${x.why.length?`<div class="small" style="color:#9cc9ff">${esc(x.why.join(' · '))}</div>`:''}</td>
+    <td class="n"><b>${esc(x.odds||'-')}</b>${x.open&&x.dec&&x.open>x.dec*1.15?' <span class="pos">▼</span>':x.open&&x.dec&&x.dec>x.open*1.25?' <span class="neg">▲</span>':''}</td>
+    <td class="n">${pct(x.p)}</td><td class="n hm">${pct(x.pp)}</td><td class="n ${x.edge>0?'pos':'neg'} hm">${(x.edge>0?'+':'')+(x.edge*100).toFixed(0)}%</td>
+    <td>${!r.done?`<button class="sm" onclick="trackHorse(${ri},'${esc(x.horse).replace(/'/g,'')}',false)">Win</button>${r.terms.places>=2?` <button class="sm ghost" onclick="trackHorse(${ri},'${esc(x.horse).replace(/'/g,'')}',true)">E/W</button>`:''}`:''}</td></tr>`).join('');
+  const t3=r.order.slice(0,3).map(x=>esc(x.horse)).join(' → ');
+  return `<div class="card"><div class="fx" style="cursor:default"><span class="pill p-${r.done?'won':'pending'}">${esc(r.time)}</span><span class="t">${esc(r.course)}: ${esc(r.name)}</span>
+    <span class="small muted">${esc(r.distance)} · ${esc(r.going||'')} · ${r.order.length} runners · ${r.terms.places} place${r.terms.places>1?'s':''}${r.terms.frac?' at 1/'+Math.round(1/r.terms.frac):''}</span></div>
+    <div class="small" style="margin:6px 0">${r.done?'Result: ':'Predicted top 3: '}<b>${r.done?r.rides.filter(x=>x.pos&&x.pos<=3).sort((a,b)=>a.pos-b.pos).map(x=>esc(x.horse)).join(' → '):t3}</b></div>
+    <div class="scroll"><table><tr><th class="n">${r.done?'Pos':'#'}</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n hm">Place</th><th class="n hm">Edge</th><th></th></tr>${rows}</table></div>
+    ${r.verdict?`<div class="small muted" style="margin-top:6px"><b>Sporting Life verdict:</b> ${esc(r.verdict)}</div>`:''}
+    <div class="small" style="margin-top:4px"><a href="${esc(r.url)}" target="_blank" rel="noopener">Full racecard ↗</a></div></div>`;
+}
+function trackHorse(ri,horse,ew){
+  const r=feed.racing.races[ri];const x=r.rides.find(y=>y.horse.replace(/'/g,'')===horse);if(!x)return;
+  const o=+prompt(`Odds for ${x.horse}${ew?' (each way)':''}?`,x.dec?x.dec.toFixed(2):'');if(!o)return;
+  const st=+prompt(ew?'Stake per part (an each-way bet costs twice this)':'Stake',S.unit);if(!st)return;
+  addBet({legs:[{kind:'race',raceId:r.id,horse:x.horse,ewPlaces:ew?r.terms.places:null,label:`${x.horse}${ew?' each way':' to win'}`,match:`${r.time} ${r.course}`,ts:Date.parse(r.start)/1000}],
+    odds:o,stake:st,ew:ew?{places:r.terms.places,frac:r.terms.frac}:null,modelP:ew?null:x.p,kind:ew?'each way':'single',source:'mine'});
+  toast('Horse bet tracked. It settles when the result comes in.');
+}
+// called by the main script's settlement code
+function raceLegState(l){
+  const r=feed.racing?.races.find(x=>x.id===l.raceId);if(!r)return 'pending';
+  const x=r.rides.find(y=>normHorse(y.horse)===normHorse(l.horse));if(!x)return 'pending';
+  if(x.status==='NONRUNNER')return 'void';if(!r.done)return 'pending';
+  if(x.pos===1)return 'won';if(l.ewPlaces&&x.pos&&x.pos<=l.ewPlaces)return 'placed';return 'lost';
+}
+
+/* ============================== BOOKMAKER ODDS (The Odds API) ============================== */
+const ODDS_SPORT={17:'soccer_epl',18:'soccer_efl_champ',8:'soccer_spain_la_liga',35:'soccer_germany_bundesliga',34:'soccer_france_ligue_one'};
+const BOOK_NAMES={skybet:'Sky Bet',paddypower:'Paddy Power',betfair_sb_uk:'Betfair',betfair_ex_uk:'Betfair Exchange',williamhill:'William Hill',ladbrokes_uk:'Ladbrokes',coral:'Coral',
+  betvictor:'BetVictor',betway:'Betway',boylesports:'BoyleSports',unibet_uk:'Unibet',sport888:'888sport',livescorebet:'LiveScore Bet',virginbet:'Virgin Bet',smarkets:'Smarkets',matchbook:'Matchbook',leovegas:'LeoVegas',casumo:'Casumo',grosvenor:'Grosvenor'};
+let oddsQuota=store.get('oddsQuota',null);
+async function loadBookOdds(list){
+  if(!S.oddsKey)return;const lids=[...new Set(list.map(f=>f.lid))];
+  for(const lid of lids){
+    const ck='books_'+lid;let cached=store.get(ck,null);let data=cached&&Date.now()-cached.t<30*60e3?cached.v:null;
+    if(!data){try{
+      const r=await fetch(`https://api.the-odds-api.com/v4/sports/${ODDS_SPORT[lid]}/odds/?apiKey=${encodeURIComponent(S.oddsKey)}&regions=uk&markets=h2h,totals&oddsFormat=decimal`);
+      const rem=r.headers.get('x-requests-remaining');if(rem!=null){oddsQuota={left:+rem,used:+r.headers.get('x-requests-used'),at:Date.now()};store.set('oddsQuota',oddsQuota)}
+      if(!r.ok){toast('Odds API: HTTP '+r.status+(r.status===401?' (check your key)':''));continue}
+      data=await r.json();store.set(ck,{t:Date.now(),v:data});
+    }catch(e){console.warn('odds api',e);continue}}
+    for(const ev of data){
+      const fx=list.find(f=>f.lid===lid&&Math.abs(Date.parse(ev.commence_time)/1000-f.ts)<4*3600&&(sameTeam(ev.home_team,f.home)||sameTeam(ev.home_team,f.ht?.name))&&(sameTeam(ev.away_team,f.away)||sameTeam(ev.away_team,f.at?.name)));
+      if(!fx)continue;fx.books={};
+      for(const bk of ev.bookmakers||[])for(const m of bk.markets||[])for(const o of m.outcomes||[]){
+        let id=null;
+        if(m.key==='h2h')id=o.name==='Draw'?'RES|x':o.name===ev.home_team?'RES|h':o.name===ev.away_team?'RES|a':null;
+        else if(m.key==='totals'&&o.point!=null&&Math.abs(o.point%1)===0.5)id=`TOT|g|${o.name==='Over'?'O':'U'}|${o.point}`;
+        if(!id||!o.price)continue;(fx.books[id]=fx.books[id]||{})[BOOK_NAMES[bk.key]||bk.title||bk.key]=o.price;
+      }
+      // best price per market becomes the odds the model compares against
+      fx.odds=fx.odds||{};fx.bestBook={};
+      for(const id in fx.books){const e=Object.entries(fx.books[id]).filter(([n])=>n!=='Betfair Exchange'&&n!=='Smarkets'&&n!=='Matchbook').sort((a,b)=>b[1]-a[1])[0];
+        if(e&&(!fx.odds[id]||e[1]>fx.odds[id])){fx.odds[id]=e[1];fx.bestBook[id]=e[0]}}
+    }
+  }
+}
+function booksHTML(fx){
+  if(!fx.books)return S.oddsKey?'':`<div class="small muted" style="margin-top:8px">Add a free Odds API key in Settings to compare Sky Bet, Paddy Power, Betfair and 15 other UK bookmakers here.</div>`;
+  const ids=['RES|h','RES|x','RES|a',...Object.keys(fx.books).filter(k=>k.startsWith('TOT|g|')).sort()].filter(k=>fx.books[k]);
+  const names=[...new Set(ids.flatMap(k=>Object.keys(fx.books[k])))].sort((a,b)=>(/Sky|Paddy|Betfair/.test(b)?1:0)-(/Sky|Paddy|Betfair/.test(a)?1:0)||a.localeCompare(b));
+  return `<h3 style="margin-top:12px">Bookmaker prices</h3><div class="scroll"><table class="small"><tr><th>Market</th><th class="n">Model fair</th>${names.map(n=>`<th class="n">${esc(n)}</th>`).join('')}</tr>
+    ${ids.map(k=>{const m=fx.markets?.find(x=>x.id===k)||mkt(k,fx);const best=Math.max(...Object.values(fx.books[k]));
+      return `<tr><td>${esc(m.label)}</td><td class="n muted">${m.pm?(1/m.pm).toFixed(2):''}</td>${names.map(n=>{const v=fx.books[k][n];return `<td class="n${v===best?' pos':''}">${v?v.toFixed(2):''}</td>`}).join('')}</tr>`}).join('')}</table></div>`;
+}
+
+/* ============================== DAILY PICKS PAGE ============================== */
+let dailyShowLong=false;
+async function renderDaily(){
+  const el=$('#s-daily');
+  if(!feed.tips&&!feed.err){el.innerHTML='<div class="card">Loading today\'s tips and racecards…</div>';await loadFeed();}
+  if(!fixtures.length&&!scanning){el.innerHTML='<div class="card">Running the model on today\'s fixtures so tips can be checked…</div>';scan().then(()=>renderDaily());return}
+  ratedTips=rateTips();
+  const shown=ratedTips.map((t,i)=>({t,i})).filter(x=>x.t.show||dailyShowLong),hidden=ratedTips.filter(t=>!t.show).length;
+  const vp=valuePicks().slice(0,6);
+  const blds=fixtures.filter(f=>f.builders?.length).map(fx=>({fx,b:fx.builders[0],i:0})).sort((a,b)=>b.b.lift-a.b.lift).slice(0,4);
+  const horses=(feed.racing?.races||[]).filter(r=>!r.done&&Date.parse(r.start)>Date.now()).flatMap(r=>r.order.filter(x=>x.rating==='A'||x.rating==='B'||x.ew).map(x=>({r,x})))
+    .sort((a,b)=>(a.x.rating||'Z').localeCompare(b.x.rating||'Z')||b.x.edge-a.x.edge).slice(0,10);
+  const top=[...vp.slice(0,3).map(v=>({kind:'Model value',p:v.m.p,title:v.m.label,sub:`${v.fx.home} v ${v.fx.away} · ${fmtTime(v.fx.ts)}`,odds:v.m.odds,book:v.m.book,why:`Model ${pct(v.m.p)} vs bookmaker ${pct(1/v.m.odds)} (+${(v.m.edge*100).toFixed(0)}% value)`})),
+    ...ratedTips.filter(t=>t.show&&t.full&&t.edge>0).slice(0,3).map(t=>({kind:t.src,p:t.p,title:t.title,sub:t.legs.map(l=>l.selection).join(' + '),odds:t.odds,book:t.bookie,why:`Tipster pick the model agrees with (+${(t.edge*100).toFixed(0)}% value)`})),
+    ...horses.filter(h=>h.x.rating==='A').slice(0,3).map(({r,x})=>({kind:'Racing',p:x.ew?x.pp:x.p,title:`${x.horse}${x.ew?' (each way)':''}`,sub:`${r.time} ${r.course}`,odds:x.dec,why:x.why.join(' · ')}))];
+  el.innerHTML=`
+  ${feed.err?`<div class="banner">Tipster and racing feed not available yet (${esc(feed.err)}). It updates every 30 minutes from GitHub. Model picks below still work.</div>`:''}
+  <div class="card"><h3>⭐ Today's recommended bets</h3>
+    ${top.length?top.map(x=>`<div class="leg" style="display:block;padding:8px 0">${diffPill(x.p)} <b>${esc(x.title)}</b> ${x.odds?`<b style="float:right">${odd(x.odds)}${x.book?` <span class="muted small">${esc(x.book)}</span>`:''}</b>`:''}
+      <div class="small muted">${esc(x.kind)} · ${esc(x.sub)}</div><div class="small">${esc(x.why)}</div></div>`).join('')
+      :'<div class="muted">Nothing clears the bar yet today. That is fine: no bet is better than a bad bet.</div>'}
+    <div class="small muted" style="margin-top:8px">Difficulty: <b>Easy</b> = about 55%+ chance, <b>Medium</b> 30–55%, <b>Hard</b> 12–30%, <b>Almost impossible</b> under 12% (shown only with strong backing or model value).</div></div>
+  <div class="card"><h3>🧠 Tipster picks, checked by the model <span class="muted small">${esc(feed.tips?.tips?.length?`freesupertips + Andy's Bet Club · updated ${new Date(feed.tips.updated).toLocaleTimeString()}`:'')}</span></h3>
+    ${shown.length?shown.map(({t,i})=>tipHTML(t,i)).join(''):'<div class="muted">No tipster picks loaded.</div>'}
+    ${hidden?`<div class="small muted">${hidden} almost-impossible longshot${hidden>1?'s':''} hidden (no model value and no extra backing). <a href="#" onclick="dailyShowLong=!dailyShowLong;renderDaily();return false">${dailyShowLong?'Hide':'Show'} them</a></div>`:''}</div>
+  <div class="card"><h3>🧱 Best bet builders from the model</h3>${blds.length?blds.map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">Scan fixtures to build these.</div>'}</div>
+  <div class="card"><h3>🐎 Racing picks</h3>${horses.length?`<table><tr><th>Race</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n hm">Place</th><th></th></tr>${horses.map(({r,x})=>`<tr><td class="small">${esc(r.time)} ${esc(r.course)}</td>
+      <td><b>${esc(x.horse)}</b> ${x.rating?`<span class="tag">${x.rating}</span>`:''}${x.ew?'<span class="tag">E/W</span>':''}<div class="small muted">${esc(x.why.join(' · '))}</div></td>
+      <td class="n"><b>${esc(x.odds)}</b></td><td class="n">${diffPill(x.p)} ${pct(x.p)}</td><td class="n hm">${pct(x.pp)}</td>
+      <td><button class="sm" onclick="trackHorse(${feed.racing.races.indexOf(r)},'${esc(x.horse).replace(/'/g,'')}',${x.ew})">Track</button></td></tr>`).join('')}</table>`
+      :'<div class="muted">No rated runners yet. UK and Irish cards appear each morning.</div>'}</div>`;
+}
+window.onTab=t=>{if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
+loadFeed().then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()});
+setInterval(()=>loadFeed(true).then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()}),15*60e3);

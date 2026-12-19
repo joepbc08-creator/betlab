@@ -32,6 +32,13 @@ SofaScore blocks most cloud and datacenter IPs, so run this from a home or mobil
 
 Bets and settings are saved in each device's browser. To move them to another device, use **Settings → Export bets / Import bets**.
 
+## Tipsters, racing and bookmaker prices
+
+- **Daily picks** tab: today's recommended bets. It combines model value bets, tipster picks from **freesupertips** and **Andy's Bet Club**, the best model bet builders, and rated horses. Every pick gets a difficulty: **Easy** (about 55%+ chance), **Medium** (30–55%), **Hard** (12–30%) or **Almost impossible** (under 12%). Almost-impossible longshots are hidden unless the model sees value in them or more than one tipster backs them. Each tipster pick is checked by the model where it covers the league and market, and shows a short excerpt of the tipster's reasoning with a link to the full write-up.
+- **Racing** tab: every UK and Irish race from Sporting Life, with form, jockey and trainer, odds moves (backed / drifting), the Sporting Life verdict and tipster picks. Horses get an **A / B / C** rating, a predicted top 3 and each-way picks for horses at 5/1 or bigger. Horse bets (win or each way) settle themselves when results come in.
+- **Bookmaker prices**: add a free key from https://the-odds-api.com in Settings. It covers Sky Bet, Paddy Power, Betfair (Sportsbook and Exchange), William Hill, Ladbrokes, Coral and 12 more for match result and goals. bet365 isn't available from that service, but tipster picks usually show a bet365 price. The key stays in your browser only.
+- Tips and racecards come from a free scheduled GitHub Actions job (`.github/workflows/fetch-data.yml`) that runs every 30 minutes and publishes JSON to the `data` branch. Run it by hand from the repo's **Actions** tab.
+
 ## What it does
 
 | Tab | What you get |

@@ -110,6 +110,8 @@ svg text{fill:var(--mut);font-size:10px}
 </header>
 <nav id="tabs">
   <div class="tab on" data-t="picks">Top picks</div>
+  <div class="tab" data-t="daily">Daily picks</div>
+  <div class="tab" data-t="racing">Racing</div>
   <div class="tab" data-t="fixtures">Fixtures &amp; research</div>
   <div class="tab" data-t="live">Live <span class="badge" id="liveBadge" style="display:none">0</span></div>
   <div class="tab" data-t="bets">My bets</div>
@@ -119,6 +121,8 @@ svg text{fill:var(--mut);font-size:10px}
 <main>
   <div id="banner"></div>
   <section id="s-picks" class="on"></section>
+  <section id="s-daily"></section>
+  <section id="s-racing"></section>
   <section id="s-fixtures"></section>
   <section id="s-live"></section>
   <section id="s-bets"></section>
@@ -140,7 +144,7 @@ const LEAGUES=[
 const LIDS=new Set(LEAGUES.map(l=>l.id));
 const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
 const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
-  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,players:true,maxOdds:4.5,minP:0.25};
+  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25};
 const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
   set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
 let S={...DEF,...store.get('settings',{})};
@@ -518,6 +522,7 @@ async function scan(){
       }catch(e){fx.err=String(e.message||e)}
       done++;setProg(0.15+0.7*done/list.length);setStatus(`Researched ${done}/${list.length} fixtures · ${reqDone} requests`);
     }));
+    if(S.oddsKey){setStatus('Loading bookmaker prices…');await loadBookOdds(fixtures).catch(e=>console.warn(e))}
     setStatus('Simulating matches…');
     for(const fx of fixtures){if(fx.err||!fx.hp||!fx.ap||fx.hp.n<3||fx.ap.n<3){fx.err=fx.err||'Not enough recent match data';continue}
       analyse(fx);await sleep(0)}
@@ -536,7 +541,7 @@ async function scan(){
 function analyse(fx){
   fx.P=project(fx);fx.sims=simulate(fx.P,S.sims);
   fx.markets=generateMarketIds(fx).map(id=>{const m=mkt(id,fx);if(!m)return null;
-    const arr=legSimArray(fx,m);m.pm=avg(arr);m.odds=fx.odds?.[id]||null;m.mp=m.odds?marketImplied(fx,id):null;
+    const arr=legSimArray(fx,m);m.pm=avg(arr);m.odds=fx.odds?.[id]||null;m.book=fx.bestBook?.[id]||null;m.mp=m.odds?marketImplied(fx,id):null;
     m.p=m.mp!=null?S.trust*m.pm+(1-S.trust)*m.mp:m.pm;m.fair=1/Math.max(m.p,1e-6);
     m.edge=m.odds?m.p*m.odds-1:null;m.kelly=m.odds&&m.edge>0?S.kelly*m.edge/(m.odds-1):0;return m}).filter(Boolean);
 }
@@ -630,6 +635,7 @@ function placeSlip(){
 }
 
 /* ============================== BET TRACKER ============================== */
+const DONE=['won','lost','void','placed'];
 let bets=store.get('bets',[]);
 const saveBets=()=>store.set('bets',bets);
 function addBet(b){bets.unshift({id:Date.now()+''+Math.random().toString(36).slice(2,6),placed:Date.now(),status:'pending',...b});saveBets();refreshBets()}
@@ -655,9 +661,9 @@ function actualOutcome(ev,st,ln){
 }
 const liveInfo={};
 async function refreshBets(){
-  const open=bets.filter(b=>!['won','lost','void'].includes(b.status));
-  const ids=[...new Set(open.flatMap(b=>b.legs.map(l=>l.eventId)))];
-  const needLn=new Set(open.flatMap(b=>b.legs.filter(l=>l.mid.startsWith('PL|')).map(l=>l.eventId)));
+  const open=bets.filter(b=>!DONE.includes(b.status));
+  const ids=[...new Set(open.flatMap(b=>b.legs.map(l=>l.eventId)).filter(Boolean))];
+  const needLn=new Set(open.flatMap(b=>b.legs.filter(l=>(l.mid||'').startsWith('PL|')).map(l=>l.eventId)));
   await Promise.all(ids.map(async id=>{
     try{
       const d=await matchDetail(id,needLn.has(id));if(!d)return;const {ev,st,ln}=d;const t=ev.status?.type;
@@ -668,6 +674,8 @@ async function refreshBets(){
   saveBets();renderBets();renderLiveBadge();if($('#s-live').classList.contains('on'))renderLive();
 }
 function legState(l){
+  if(l.kind==='text')return l.manual||'pending';
+  if(l.kind==='race')return typeof raceLegState==='function'?raceLegState(l):'pending';
   const li=liveInfo[l.eventId];if(!li)return 'pending';
   if(['postponed','canceled','cancelled'].includes(li.t))return 'void';
   if(li.t==='notstarted')return 'pending';
@@ -683,6 +691,8 @@ function legState(l){
 }
 function settle(b){
   b.legState=b.legs.map(legState);const s=b.legState;
+  if(b.ew&&s[0]==='placed'){b.status='placed';b.settled=b.settled||Date.now();return}
+  if(b.ew&&s[0]==='won'){b.status='won';b.settled=b.settled||Date.now();return}
   if(s.includes('lost')){b.status='lost';b.settled=b.settled||Date.now();return}
   if(s.includes('void')&&s.every(x=>['void','won'].includes(x))){
     if(b.kind==='single'||s.every(x=>x==='void')){b.status='void'}else{b.status='won';b.voidNote=true}
@@ -692,10 +702,14 @@ function settle(b){
     b.status=s.includes('losing')?'losing':'winning';
   else b.status='pending';
 }
-function betPL(b){if(b.status==='won')return b.stake*(b.odds-1);if(b.status==='lost')return -b.stake;return 0}
+function betPL(b){
+  if(b.ew){const f=b.ew.frac||0.2;if(b.status==='won')return b.stake*(b.odds-1)+b.stake*(b.odds-1)*f;if(b.status==='placed')return b.stake*(b.odds-1)*f-b.stake;if(b.status==='lost')return -2*b.stake;return 0}
+  if(b.status==='won')return b.stake*(b.odds-1);if(b.status==='lost')return -b.stake;return 0}
+const betCost=b=>b.ew?2*b.stake:b.stake;
+function setManual(id,i,st){const b=bets.find(x=>x.id===id);if(!b)return;b.legs[i].manual=st;settle(b);saveBets();renderBets()}
 
 /* ============================== RENDERING ============================== */
-const pillOf=s=>`<span class="pill p-${s}">${{won:'WON',lost:'LOST',winning:'WINNING',losing:'LOSING',pending:'PENDING',void:'VOID'}[s]||s}</span>`;
+const pillOf=s=>`<span class="pill p-${s==='placed'?'won':s}">${{won:'WON',lost:'LOST',winning:'WINNING',losing:'LOSING',pending:'PENDING',void:'VOID',placed:'PLACED'}[s]||s}</span>`;
 const formHTML=f=>`<span class="form">${f.slice(0,6).map(r=>`<span class="f${r}">${r}</span>`).join('')}</span>`;
 function valuePicks(){
   const out=[];for(const fx of fixtures){if(!fx.markets)continue;for(const m of fx.markets)
@@ -728,7 +742,7 @@ function renderPicks(){
     <button class="sm ghost" style="float:right" onclick="trackAllValue()">Track all as 1u paper bets</button></h3>
     ${vp.length?`<div class="scroll"><table><tr><th class="hm">Kick-off</th><th>Match</th><th>Bet</th><th class="n">Model</th><th class="n hm">Bookie</th><th class="n">Odds</th><th class="n">Edge</th><th class="n">Stake</th><th></th></tr>
     ${vp.slice(0,40).map(({fx,m})=>`<tr><td class="small muted hm">${fmtTime(fx.ts)}</td><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fx.league} · ${fmtTime(fx.ts)}</div></td><td>${esc(m.label)}</td>
-      <td class="n">${pct(m.p)}</td><td class="n muted hm">${pct(m.mp)}</td><td class="n"><b>${odd(m.odds)}</b></td><td class="n pos">+${(m.edge*100).toFixed(1)}%</td>
+      <td class="n">${pct(m.p)}</td><td class="n muted hm">${pct(m.mp)}</td><td class="n"><b>${odd(m.odds)}</b>${m.book?`<div class="muted small">${esc(m.book)}</div>`:''}</td><td class="n pos">+${(m.edge*100).toFixed(1)}%</td>
       <td class="n">${money(m.kelly*S.bankroll)}</td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button> <button class="sm ghost" onclick="trackPick(${fx.id},'${m.id}')">Track</button></td></tr>`).join('')}</table></div>`
     :'<div class="muted">No priced market clears the edge threshold right now. That is normal: bookmakers price 1X2 and goals sharply. Look at the stat props and builders below, where soft lines are more common.</div>'}
     <div class="muted small" style="margin-top:6px">Model % = ${Math.round(S.trust*100)}% our simulation + ${Math.round((1-S.trust)*100)}% the bookmaker's margin-free price. Blending filters out false edges. Change it in Settings.</div></div>
@@ -773,6 +787,7 @@ function fixtureDetail(fx){
   return `<div style="margin-top:12px" class="grid2">
     <div><h3>Projected stats</h3><table><tr><th>Stat</th><th class="n">${esc(fx.home)}</th><th class="n">${esc(fx.away)}</th><th class="n">Total</th></tr>
       ${rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1].toFixed(2)}</td><td class="n">${r[2].toFixed(2)}</td><td class="n muted">${(r[1]+r[2]).toFixed(2)}</td></tr>`).join('')}</table>
+      ${typeof booksHTML==='function'?booksHTML(fx):''}
       ${(fx.builders||[]).map((b,i)=>builderHTML(fx,b,i)).join('')}
       <h3 style="margin-top:12px">${esc(fx.home)}: last ${fx.hp.n} (for–against)</h3>${recent(fx.hp)}
       <h3 style="margin-top:12px">${esc(fx.away)}: last ${fx.ap.n} (for–against)</h3>${recent(fx.ap)}</div>
@@ -802,7 +817,7 @@ function renderLive(){
   el.innerHTML=liveList.map(e=>{const li=liveInfo[e.id]||{},st=li.st;
     const statRow=(n,k)=>{if(!st||st.h[k]==null)return'';const h=st.h[k],a=st.a[k],m=Math.max(h+a,1);
       return `<div class="row"><b style="text-align:right">${h}</b><div class="bar r"><i style="width:${h/m*100}%"></i></div><span class="muted" style="text-align:center">${n}</span><div class="bar"><i style="width:${a/m*100}%"></i></div><b>${a}</b></div>`};
-    const my=bets.filter(b=>b.legs.some(l=>l.eventId===e.id)&&!['won','lost','void'].includes(b.status));
+    const my=bets.filter(b=>b.legs.some(l=>l.eventId===e.id)&&!DONE.includes(b.status));
     return `<div class="card"><div class="fx"><span class="pill p-live">${minuteOf(e)}</span><span class="t">${esc(e.homeTeam.shortName||e.homeTeam.name)} <b style="font-size:18px">${e.homeScore?.current??0} – ${e.awayScore?.current??0}</b> ${esc(e.awayTeam.shortName||e.awayTeam.name)}</span>
       <span class="muted small">${esc(e.tournament?.uniqueTournament?.name||'')}</span>${tracked.has(e.id)?'<span class="tag">YOUR BET</span>':''}</div>
       <div class="bars" style="margin-top:10px">${statRow('Possession %','poss')}${statRow('xG','xg')}${statRow('Shots on target','sot')}${statRow('Total shots','shots')}${statRow('Corners','corners')}${statRow('Fouls','fouls')}${statRow('Yellow cards','yc')}${statRow('GK saves','saves')}</div>
@@ -813,13 +828,13 @@ let betFilter='all';
 function renderBets(){
   const el=$('#s-bets');
   const list=bets.filter(b=>betFilter==='all'||b.source===betFilter);
-  const settled=list.filter(b=>['won','lost','void'].includes(b.status));
-  const won=settled.filter(b=>b.status==='won').length,lost=settled.filter(b=>b.status==='lost').length;
-  const staked=settled.filter(b=>b.status!=='void').reduce((s,b)=>s+b.stake,0);
+  const settled=list.filter(b=>DONE.includes(b.status));
+  const won=settled.filter(b=>b.status==='won'||b.status==='placed').length,lost=settled.filter(b=>b.status==='lost').length;
+  const staked=settled.filter(b=>b.status!=='void').reduce((s,b)=>s+betCost(b),0);
   const pl=settled.reduce((s,b)=>s+betPL(b),0);
-  const open=list.filter(b=>!['won','lost','void'].includes(b.status));
-  const exp=open.reduce((s,b)=>s+b.stake,0);
-  const ev=list.filter(b=>b.modelP).reduce((s,b)=>s+b.stake*(b.modelP*b.odds-1),0);
+  const open=list.filter(b=>!DONE.includes(b.status));
+  const exp=open.reduce((s,b)=>s+betCost(b),0);
+  const ev=list.filter(b=>b.modelP&&!b.ew).reduce((s,b)=>s+b.stake*(b.modelP*b.odds-1),0);
   const winning=open.filter(b=>b.status==='winning').length,losing=open.filter(b=>b.status==='losing').length;
   // cumulative P/L chart
   const pts=settled.slice().sort((a,b)=>(a.settled||0)-(b.settled||0));let c=0;const ys=[0,...pts.map(b=>c+=betPL(b))];
@@ -828,7 +843,7 @@ function renderBets(){
     <polyline fill="none" stroke="${c>=0?'#2ecc71':'#ff5c5c'}" stroke-width="2" points="${ys.map((y,i)=>sx(i)+','+sy(y)).join(' ')}"/>
     <text x="22" y="${sy(mx)+2}">${money(mx)}</text><text x="22" y="${sy(mn)-2}">${money(mn)}</text><text x="${W-60}" y="${Hh-2}">${ys.length-1} bets</text></svg>`:'<div class="muted small">The profit chart appears after your first bet settles.</div>';
   el.innerHTML=`
-  <div class="chips" style="margin-bottom:12px">${[['all','All bets'],['mine','My bets'],['model','Model paper bets']].map(([k,n])=>`<span class="chip ${betFilter===k?'on':''}" onclick="betFilter='${k}';renderBets()">${n}</span>`).join('')}
+  <div class="chips" style="margin-bottom:12px">${[['all','All bets'],['mine','My bets'],['model','Model paper bets'],['tipster','Tipster bets']].map(([k,n])=>`<span class="chip ${betFilter===k?'on':''}" onclick="betFilter='${k}';renderBets()">${n}</span>`).join('')}
     <span class="grow"></span><button class="sm ghost" onclick="refreshBets()">↻ Refresh now</button></div>
   <div class="kpis">
     <div class="kpi"><div class="l">Profit / loss</div><div class="v ${pl>=0?'pos':'neg'}">${money(pl)}</div></div>
@@ -843,12 +858,13 @@ function renderBets(){
   <div class="card"><h3>Bets</h3>${list.length?`<table><tr><th>Status</th><th>Bet</th><th class="n">Odds</th><th class="n">Stake</th><th class="n">Model</th><th class="n">P/L</th><th></th></tr>
   ${list.map(b=>`<tr><td>${pillOf(b.status)}<div class="muted small">${b.kind}${b.source==='model'?' · model':''}</div></td>
     <td>${b.legs.map((l,i)=>{const li=liveInfo[l.eventId];const sc=li&&li.t!=='notstarted'?` <span class="muted">${li.ev.homeScore?.current??''}-${li.ev.awayScore?.current??''}${li.t==='inprogress'?' '+minuteOf(li.ev):' FT'}</span>`:'';
-      return `<div class="small">${pillOf(b.legState?.[i]||'pending')} ${esc(l.label)} <span class="muted">· ${esc(l.match)}</span>${sc}${legProgress(l)}</div>`}).join('')}${b.voidNote?'<div class="small" style="color:var(--warn)">A leg was void. Check your bookmaker\'s rules for the actual payout.</div>':''}</td>
-    <td class="n">${odd(b.odds)}</td><td class="n">${money(b.stake)}</td><td class="n muted">${b.modelP?pct(b.modelP):''}</td>
-    <td class="n ${betPL(b)>0?'pos':betPL(b)<0?'neg':''}">${['won','lost'].includes(b.status)?money(betPL(b)):b.status==='void'?'£0.00':'<span class="muted">to win '+money(b.stake*(b.odds-1))+'</span>'}</td>
+      return `<div class="small">${pillOf(b.legState?.[i]||'pending')} ${esc(l.label)} <span class="muted">· ${esc(l.match)}</span>${sc}${legProgress(l)}${l.kind==='text'&&!DONE.includes(b.status)?` <button class="sm ghost" onclick="setManual('${b.id}',${i},'won')">Won</button> <button class="sm ghost" onclick="setManual('${b.id}',${i},'lost')">Lost</button>`:''}</div>`}).join('')}${b.voidNote?'<div class="small" style="color:var(--warn)">A leg was void. Check your bookmaker\'s rules for the actual payout.</div>':''}</td>
+    <td class="n">${odd(b.odds)}</td><td class="n">${money(b.stake)}${b.ew?'<div class="muted small">×2 E/W</div>':''}</td><td class="n muted">${b.modelP?pct(b.modelP):''}</td>
+    <td class="n ${betPL(b)>0?'pos':betPL(b)<0?'neg':''}">${['won','lost','placed'].includes(b.status)?money(betPL(b)):b.status==='void'?'£0.00':'<span class="muted">to win '+money(b.stake*(b.odds-1))+'</span>'}</td>
     <td><span class="x" onclick="delBet('${b.id}')">✕</span></td></tr>`).join('')}</table>`:'<div class="muted">No bets yet. Add picks to the slip and click "Track this bet".</div>'}</div>`;
 }
 function legProgress(l){ // show current count vs line for live stat legs
+  if(!l.mid)return'';
   const li=liveInfo[l.eventId];if(!li||li.t==='notstarted')return'';const m=mkt(l.mid,l.names);if(!m)return'';const p=l.mid.split('|');let v=null,line=null;
   if(p[0]==='TOT'){v=getStat(li.o,p[1],'t');line=p[3]}else if(p[0]==='TEAM'){v=getStat(li.o,p[2],p[1]);line=p[4]}
   else if(p[0]==='MOST'){const h=getStat(li.o,p[1],'h'),a=getStat(li.o,p[1],'a');return h==null?'':` <span class="tag">${h}–${a}</span>`}
@@ -866,6 +882,8 @@ function renderSettings(){
     <div><label>Player props (extra requests for lineups)</label><select data-k="players"><option value="true" ${S.players?'selected':''}>On</option><option value="false" ${!S.players?'selected':''}>Off</option></select></div>
     <div><label>Data source</label><select data-k="source"><option value="espn" ${S.source==='espn'?'selected':''}>ESPN (works on any device)</option><option value="sofascore" ${S.source==='sofascore'?'selected':''}>SofaScore (needs node server.js on your computer)</option></select></div>
     ${f('apiBase','SofaScore API base URL','text')}
+    <div><label>The Odds API key (free at the-odds-api.com): bookmaker prices from Sky Bet, Paddy Power, Betfair and more</label><input data-k="oddsKey" type="text" value="${esc(S.oddsKey)}" placeholder="paste your key" autocomplete="off"><div class="small muted">${typeof oddsQuota!=='undefined'&&oddsQuota?`${oddsQuota.left} requests left this month`:'Kept only in this browser. Each scan uses about 2 requests per league.'}</div></div>
+    ${f('dataBase','Tips and racing feed URL (leave empty for the default)','text')}
   </div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="saveSettings()">Save</button>
   <button class="ghost" onclick="exportBets()">Export bets</button><button class="ghost" onclick="$('#imp').click()">Import bets</button>
   <input id="imp" type="file" accept=".json" style="display:none" onchange="importBets(this)">
@@ -889,10 +907,11 @@ function toggleLeague(id){S.leagues=S.leagues.includes(id)?S.leagues.filter(x=>x
 function renderAll(){renderPicks();renderFixtures();renderBets();renderSlip();if(!$('#s-settings').innerHTML)renderSettings()}
 document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
   document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='s-'+t.dataset.t));
-  if(t.dataset.t==='live')loadLive();if(t.dataset.t==='settings')renderSettings();if(t.dataset.t==='bets')renderBets()});
+  if(t.dataset.t==='live')loadLive();window.onTab&&onTab(t.dataset.t);if(t.dataset.t==='settings')renderSettings();if(t.dataset.t==='bets')renderBets()});
 $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
+<script src="extras.js"></script>
 </body>
 </html>
