@@ -23,6 +23,8 @@ header{position:sticky;top:0;z-index:20;background:#0d1117ee;backdrop-filter:blu
 .logo{font-weight:800;font-size:18px;letter-spacing:.3px}.logo span{color:var(--acc)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{border:1px solid var(--line);background:var(--panel);color:var(--mut);padding:4px 10px;border-radius:999px;cursor:pointer;font-size:12px;user-select:none}
+.h5{white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px}
+.sm-only{display:none}@media(max-width:700px){#s-fixtures .fx .form{display:none}#s-fixtures .fx>span:first-child{width:64px!important}}@media(max-width:1000px){.sm-only{display:inline}}
 .chip.on{color:var(--tx);border-color:var(--acc);background:#13314a}
 button{background:var(--acc);color:#04121d;border:0;border-radius:8px;padding:7px 12px;font-weight:700;cursor:pointer;font-size:13px}
 button.ghost{background:transparent;color:var(--tx);border:1px solid var(--line);font-weight:600}
@@ -144,7 +146,7 @@ const LEAGUES=[
 const LIDS=new Set(LEAGUES.map(l=>l.id));
 const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
 const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
-  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25};
+  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25,book:'bet365'};
 const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
   set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
 let S={...DEF,...store.get('settings',{})};
@@ -183,6 +185,7 @@ async function api(path,ttl=60000){
 }
 /* persistent cache of finished-match stats (they never change) */
 let evCache=store.get('ev',{});let lnCache=store.get('ln',{});
+for(const k in lnCache)if(!k.startsWith('p2'))delete lnCache[k]; // older entries lack shots, goals and cards
 let saveT=null;function saveCaches(){clearTimeout(saveT);saveT=setTimeout(()=>{store.set('ev',evCache);store.set('ln',lnCache)},1500)}
 
 /* ============================== STAT PARSING ============================== */
@@ -203,7 +206,7 @@ function parseLineups(js){
   if(!js||!js.home)return null;
   const side=t=>(t.players||[]).map(p=>{const st=p.statistics||{};const min=st.minutesPlayed||0;
     return {id:p.player?.id,name:p.player?.shortName||p.player?.name,pos:p.position||p.player?.position,sub:!!p.substitute,min,
-      sot:st.onTargetScoringAttempt||0,fc:st.fouls||0,fw:st.wasFouled||0,sv:st.saves||0}}).filter(p=>p.id);
+      sot:st.onTargetScoringAttempt||0,sh:(st.onTargetScoringAttempt||0)+(st.shotOffTarget||0)+(st.blockedScoringAttempt||0),g:st.goals||0,as:st.goalAssist||0,yc:0,fc:st.fouls||0,fw:st.wasFouled||0,sv:st.saves||0}}).filter(p=>p.id);
   return {confirmed:!!js.confirmed,h:side(js.home),a:side(js.away)};
 }
 /* ============================== ESPN ADAPTER ==============================
@@ -244,7 +247,8 @@ function espnLineups(sum){
     for(const p of t.roster||[]){const st={};for(const x of p.stats||[])st[x.name]=x.value;
       const played=p.starter||p.subbedIn,min=!played?0:p.starter?(p.subbedOut?65:90):25;
       out[side].push({id:+p.athlete?.id,name:p.athlete?.shortName||p.athlete?.displayName,pos:p.position?.abbreviation==='G'?'G':p.position?.abbreviation,
-        sub:!p.starter,min,sot:st.shotsOnTarget||0,fc:st.foulsCommitted||0,fw:st.foulsSuffered||0,sv:st.saves||0})}
+        sub:!p.starter,min,sot:st.shotsOnTarget||0,sh:st.totalShots||0,g:st.totalGoals||0,as:st.goalAssists||0,yc:st.yellowCards||0,
+        fc:st.foulsCommitted||0,fw:st.foulsSuffered||0,sv:st.saves||0})}
     if((t.roster||[]).some(p=>p.starter))out.confirmed=true}
   out.h=out.h.filter(p=>p.id);out.a=out.a.filter(p=>p.id);return out;
 }
@@ -283,7 +287,7 @@ async function eventStats(e){
   return r;
 }
 async function eventLineups(e){
-  const key=ck(e.id);if(lnCache[key])return lnCache[key];
+  const key='p2'+ck(e.id);if(lnCache[key])return lnCache[key];
   const ln=isEspn()?espnLineups(await espnSummary(e.id,864e5).catch(()=>null)):parseLineups(await api(`/event/${e.id}/lineups`,864e5).catch(()=>null));
   if(ln&&e.status?.type==='finished'){
     // keep only players who actually played to save space
@@ -332,14 +336,19 @@ function profile(team,rows){
   p.players=[];
   if(rows.some(r=>r.players)){
     const agg=new Map();let latest=rows[0]?.players?new Set(rows[0].players.filter(x=>!x.sub||x.min>=45).map(x=>x.id)):new Set();
-    rows.forEach(r=>{if(!r.players)return;for(const pl of r.players){if(pl.min<45)continue;
-      let x=agg.get(pl.id);if(!x){x={id:pl.id,name:pl.name,pos:pl.pos,n:0,min:0,sot:0,fc:0,fw:0,tsot:0,tf:0,tfw:0};agg.set(pl.id,x)}
-      x.n++;x.min+=pl.min;x.sot+=pl.sot;x.fc+=pl.fc;x.fw+=pl.fw;x.tsot+=r.f.sot||0;x.tf+=r.f.fouls||0;x.tfw+=r.a.fouls||0;}});
+    rows.forEach((r,ri)=>{if(!r.players)return;for(const pl of r.players){if(!pl.min)continue;
+      let x=agg.get(pl.id);if(!x){x={id:pl.id,name:pl.name,pos:pl.pos,n:0,min:0,sot:0,sh:0,g:0,yc:0,fc:0,fw:0,tsot:0,tsh:0,tg:0,tyc:0,tf:0,tfw:0,games:[]};agg.set(pl.id,x)}
+      // every appearance, newest first, for the "last 5" hit rates
+      x.games.push({ri,opp:r.opp,min:pl.min,sot:pl.sot||0,sh:pl.sh??null,g:pl.g??null,as:pl.as??null,yc:pl.yc??null,fc:pl.fc||0,fw:pl.fw||0});
+      if(pl.min<45)continue;
+      x.n++;x.min+=pl.min;x.sot+=pl.sot;x.fc+=pl.fc;x.fw+=pl.fw;x.sh+=pl.sh||0;x.g+=pl.g||0;x.yc+=pl.yc||0;
+      x.tsot+=r.f.sot||0;x.tsh+=r.f.shots||0;x.tg+=r.f.g||0;x.tyc+=r.f.yc||0;x.tf+=r.f.fouls||0;x.tfw+=r.a.fouls||0;}});
     for(const x of agg.values()){
       if(x.n<Math.max(2,Math.ceil(rows.length*0.5))||x.pos==='G')continue;
       x.regular=latest.has(x.id);x.avgMin=x.min/x.n;
       // shrink shares toward a small prior so 2-game samples don't explode
-      x.s={sot:(x.sot+0.3)/(x.tsot+6),fc:(x.fc+0.5)/(x.tf+11),fw:(x.fw+0.5)/(x.tfw+11)};
+      x.s={sot:(x.sot+0.3)/(x.tsot+6),sh:(x.sh+0.8)/(x.tsh+16),g:(x.g+0.15)/(x.tg+2.5),yc:(x.yc+0.15)/(x.tyc+3),fc:(x.fc+0.5)/(x.tf+11),fw:(x.fw+0.5)/(x.tfw+11)};
+      x.hasSh=x.games.some(g=>g.sh!=null);
       p.players.push(x);
     }
   }
@@ -380,15 +389,17 @@ function simulate(P,n){
     const hg=rbinom(hsot,h.conv),ag=rbinom(asot,a.conv);
     out[i]={hg,ag,hsot,asot,hc:rpois(h.corners*open*dom),ac:rpois(a.corners*open/dom),
       hf:rpois(h.fouls*tempo),af:rpois(a.fouls*tempo),hy:rpois(h.yc*tempo),ay:rpois(a.yc*tempo),
-      hsv:asot-ag,asv:hsot-hg};
+      hsv:asot-ag,asv:hsot-hg,hsh:hsot+rpois(Math.max(0,h.shots-h.sot)*open*dom),ash:asot+rpois(Math.max(0,a.shots-a.sot)*open/dom)};
   }
   return out;
 }
 
 /* ============================== MARKETS ============================== */
-const SN={g:'goals',sot:'shots on target',corners:'corners',fouls:'fouls committed',fw:'fouls won',yc:'yellow cards',saves:'goalkeeper saves'};
-const PSN={sot:'shots on target',fc:'fouls committed',fw:'fouls won'};
-const F={g:['hg','ag'],sot:['hsot','asot'],corners:['hc','ac'],fouls:['hf','af'],yc:['hy','ay'],saves:['hsv','asv']};
+const SN={g:'goals',sot:'shots on target',shots:'total shots',corners:'corners',fouls:'fouls committed',fw:'fouls won',yc:'yellow cards',saves:'goalkeeper saves'};
+const PSN={sot:'shots on target',sh:'shots',g:'goals',yc:'yellow cards',fc:'fouls committed',fw:'fouls won'};
+const plLabel=(name,team,st,n)=>st==='g'&&n===1?`${name} (${team}) to score anytime`:st==='yc'&&n===1?`${name} (${team}) to be carded`:`${name} (${team}) ${n}+ ${PSN[st]}`;
+const PL_TEAM={sot:['hsot','asot'],sh:['hsh','ash'],g:['hg','ag'],yc:['hy','ay'],fc:['hf','af'],fw:['af','hf']};
+const F={g:['hg','ag'],sot:['hsot','asot'],shots:['hsh','ash'],corners:['hc','ac'],fouls:['hf','af'],yc:['hy','ay'],saves:['hsv','asv']};
 function getStat(o,s,side){
   if(s==='fw')return getStat(o,'fouls',side==='h'?'a':'h');
   const f=F[s];const hv=o[f[0]],av=o[f[1]];if(hv==null||av==null)return null;
@@ -417,19 +428,24 @@ function mkt(id,names){
     case 'MOST':{const s=p[1],sd=p[2];return {id,fam:'MOST|'+s,label:sd==='x'?`Tie on ${SN[s]}`:`${nm(sd)} most ${SN[s]}`,
       test:o=>{const h=getStat(o,s,'h'),a=getStat(o,s,'a');if(h==null)return null;return sd==='h'?h>a:sd==='a'?a>h:h===a}}}
     case 'PL':{const pid=p[1],st=p[2],n=+p[3],sd=p[4],name=p.slice(5).join('|');
-      return {id,fam:'PL|'+pid+'|'+st,player:true,pid,sd,label:`${name} (${nm(sd)}) ${n}+ ${PSN[st]}`,mono:'up',
-      test:o=>{const pl=o.players?.[pid];if(!pl)return null;return pl[st]>=n},
-      simP:(o,share)=>{const k=st==='sot'?(sd==='h'?o.hsot:o.asot):st==='fc'?(sd==='h'?o.hf:o.af):(sd==='h'?o.af:o.hf);return binomTailGE(k,share,n)}}}
+      return {id,fam:'PL|'+pid+'|'+st,player:true,pid,sd,st,n,label:plLabel(name,nm(sd),st,n),mono:'up',
+      test:o=>{const pl=o.players?.[pid];if(!pl||pl[st]==null)return null;return pl[st]>=n},
+      simP:(o,share)=>binomTailGE(o[PL_TEAM[st][sd==='h'?0:1]],share,n)}}
+    case 'HCP':{const sd=p[1],l=+p[2];return {id,fam:'RES',label:`${nm(sd)} ${l>0?'+':''}${l} (3-way handicap)`,
+      test:o=>(sd==='h'?o.hg-o.ag:o.ag-o.hg)+l>0}}
+    case 'DNB':{const sd=p[1];return {id,fam:'RES',label:`${nm(sd)} draw no bet`,void:o=>o.hg===o.ag,
+      test:o=>o.hg===o.ag?null:sd==='h'?o.hg>o.ag:o.ag>o.hg}}
+    case 'CS':{const h=+p[1],a=+p[2];return {id,fam:'CS',label:`Correct score ${H} ${h}-${a} ${A}`,test:o=>o.hg===h&&o.ag===a}}
   }
   return null;
 }
 function generateMarketIds(fx){
   const P=fx.P,ids=['RES|h','RES|x','RES|a','DC|1X','DC|X2','DC|12','BTTS|Y','BTTS|N'];
   for(const l of [0.5,1.5,2.5,3.5,4.5])ids.push(`TOT|g|O|${l}`,`TOT|g|U|${l}`);
-  const tot={sot:P.h.sot+P.a.sot,corners:P.h.corners+P.a.corners,fouls:P.h.fouls+P.a.fouls,yc:P.h.yc+P.a.yc,saves:P.h.sot*(1-P.h.conv)+P.a.sot*(1-P.a.conv)};
+  const tot={sot:P.h.sot+P.a.sot,shots:P.h.shots+P.a.shots,corners:P.h.corners+P.a.corners,fouls:P.h.fouls+P.a.fouls,yc:P.h.yc+P.a.yc,saves:P.h.sot*(1-P.h.conv)+P.a.sot*(1-P.a.conv)};
   for(const s in tot){const m=Math.floor(tot[s]);for(let l=Math.max(0,m-4)+0.5;l<=m+3;l++)ids.push(`TOT|${s}|O|${l}`,`TOT|${s}|U|${l}`)}
   for(const sd of ['h','a']){const o=sd==='h'?'a':'h';
-    const te={sot:P[sd].sot,corners:P[sd].corners,fouls:P[sd].fouls,fw:P[o].fouls,yc:P[sd].yc,saves:P[o].sot*(1-P[o].conv),g:P[sd].gExp};
+    const te={sot:P[sd].sot,shots:P[sd].shots,corners:P[sd].corners,fouls:P[sd].fouls,fw:P[o].fouls,yc:P[sd].yc,saves:P[o].sot*(1-P[o].conv),g:P[sd].gExp};
     for(const s in te){const m=Math.floor(te[s]);for(let l=Math.max(0,m-3)+0.5;l<=m+2;l++)ids.push(`TEAM|${sd}|${s}|O|${l}`,`TEAM|${sd}|${s}|U|${l}`)}}
   for(const s of ['sot','corners','fouls','yc'])for(const sd of ['h','x','a'])ids.push(`MOST|${s}|${sd}`);
   fx.shares={};
@@ -438,11 +454,14 @@ function generateMarketIds(fx){
       if(fx.xi&&fx.xi[sd]&&!fx.xi[sd].has(pl.id))continue;   // confirmed XI: starters only
       if(!fx.xi&&!pl.regular)continue;
       const o=sd==='h'?'a':'h';
-      const exp={sot:pl.s.sot*P[sd].sot,fc:pl.s.fc*P[sd].fouls,fw:pl.s.fw*P[o].fouls};
-      for(const st in exp){if(exp[st]<0.45)continue;
+      const exp={sot:pl.s.sot*P[sd].sot,sh:pl.hasSh?pl.s.sh*P[sd].shots:0,g:pl.hasSh?pl.s.g*P[sd].gExp:0,yc:pl.hasSh?pl.s.yc*P[sd].yc:0,fc:pl.s.fc*P[sd].fouls,fw:pl.s.fw*P[o].fouls};
+      const minE={sot:0.25,sh:0.5,g:0.12,yc:0.12,fc:0.35,fw:0.35};
+      for(const st in exp){if(exp[st]<minE[st])continue;
         const name=String(pl.name||'Player').replace(/[|'"\\<>]/g,' ');fx.shares[pl.id+'|'+st]=pl.s[st];
-        ids.push(`PL|${pl.id}|${st}|1|${sd}|${name}`);if(exp[st]>1.3)ids.push(`PL|${pl.id}|${st}|2|${sd}|${name}`)}}}
-  for(const id in fx.odds||{})if(!ids.includes(id))ids.push(id);
+        ids.push(`PL|${pl.id}|${st}|1|${sd}|${name}`);
+        if(st!=='yc'&&exp[st]>1.0)ids.push(`PL|${pl.id}|${st}|2|${sd}|${name}`);if(st==='sh'&&exp[st]>2.2)ids.push(`PL|${pl.id}|${st}|3|${sd}|${name}`)}}}
+  for(const id of [...Object.keys(fx.odds||{}),...Object.keys(fx.b365||{})]){if(ids.includes(id))continue;ids.push(id);
+    const q=id.split('|');if(q[0]==='PL'){const pl=((q[4]==='h'?fx.hp:fx.ap).players||[]).find(x=>String(x.id)===q[1]);if(pl&&fx.shares[q[1]+'|'+q[2]]==null)fx.shares[q[1]+'|'+q[2]]=pl.s[q[2]]}}
   return ids;
 }
 function legSimArray(fx,m){
@@ -471,8 +490,8 @@ function parseOdds(js){
   }
   return m;
 }
-function marketImplied(fx,id){ // de-vigged bookmaker probability
-  const o=fx.odds||{};if(!o[id])return null;
+function marketImplied(o,id){ // de-vigged bookmaker probability
+  o=o||{};if(!o[id])return null;
   const p=id.split('|');let set=null;
   if(p[0]==='RES')set=['RES|h','RES|x','RES|a'];
   else if(p[0]==='BTTS')set=['BTTS|Y','BTTS|N'];
@@ -523,6 +542,7 @@ async function scan(){
       done++;setProg(0.15+0.7*done/list.length);setStatus(`Researched ${done}/${list.length} fixtures · ${reqDone} requests`);
     }));
     if(S.oddsKey){setStatus('Loading bookmaker prices…');await loadBookOdds(fixtures).catch(e=>console.warn(e))}
+    if(typeof collectB365==='function'){setStatus('Reading bet365 prices…');await loadFeed().catch(()=>{});collectB365(fixtures)}
     setStatus('Simulating matches…');
     for(const fx of fixtures){if(fx.err||!fx.hp||!fx.ap||fx.hp.n<3||fx.ap.n<3){fx.err=fx.err||'Not enough recent match data';continue}
       analyse(fx);await sleep(0)}
@@ -540,8 +560,15 @@ async function scan(){
 }
 function analyse(fx){
   fx.P=project(fx);fx.sims=simulate(fx.P,S.sims);
+  const b365=fx.b365||{},b365o=Object.fromEntries(Object.entries(b365).map(([k,v])=>[k,v.odds]));
   fx.markets=generateMarketIds(fx).map(id=>{const m=mkt(id,fx);if(!m)return null;
-    const arr=legSimArray(fx,m);m.pm=avg(arr);m.odds=fx.odds?.[id]||null;m.book=fx.bestBook?.[id]||null;m.mp=m.odds?marketImplied(fx,id):null;
+    const arr=legSimArray(fx,m);m.pm=avg(arr);
+    if(m.void){let w=0,v=0;for(const o of fx.sims){if(m.void(o))v++;else if(m.test(o))w++}m.pm=w/Math.max(1,fx.sims.length-v)} // draw no bet: stake back on a draw
+    const ref=fx.odds?.[id]||null; // ESPN / Odds API prices: a market reference for the blend
+    m.b365=b365o[id]||null;m.b365src=b365[id]?.src||null;
+    m.odds=S.book==='bet365'?m.b365:Math.max(m.b365||0,ref||0)||null;
+    m.book=!m.odds?null:m.odds===m.b365?'bet365':fx.bestBook?.[id]||'ESPN feed';
+    m.mp=ref?marketImplied(fx.odds,id):m.b365?marketImplied(b365o,id):null;m.h5=hit5(fx,m);
     m.p=m.mp!=null?S.trust*m.pm+(1-S.trust)*m.mp:m.pm;m.fair=1/Math.max(m.p,1e-6);
     m.edge=m.odds?m.p*m.odds-1:null;m.kelly=m.odds&&m.edge>0?S.kelly*m.edge/(m.odds-1):0;return m}).filter(Boolean);
 }
@@ -655,7 +682,7 @@ function delBet(id){if(!confirm('Delete this bet?'))return;bets=bets.filter(b=>b
 function actualOutcome(ev,st,ln){
   const o={hg:ev.homeScore?.current??0,ag:ev.awayScore?.current??0};
   if(st){o.hsot=st.h.sot??null;o.asot=st.a.sot??null;o.hc=st.h.corners??null;o.ac=st.a.corners??null;o.hf=st.h.fouls??null;o.af=st.a.fouls??null;
-    o.hy=st.h.yc??0;o.ay=st.a.yc??0;o.hsv=st.h.saves??(o.asot!=null?Math.max(0,o.asot-o.ag):null);o.asv=st.a.saves??(o.hsot!=null?Math.max(0,o.hsot-o.hg):null)}
+    o.hy=st.h.yc??0;o.ay=st.a.yc??0;o.hsh=st.h.shots??null;o.ash=st.a.shots??null;o.hsv=st.h.saves??(o.asot!=null?Math.max(0,o.asot-o.ag):null);o.asv=st.a.saves??(o.hsot!=null?Math.max(0,o.hsot-o.hg):null)}
   if(ln){o.players={};for(const p of [...ln.h,...ln.a])o.players[p.id]=p}
   return o;
 }
@@ -708,90 +735,170 @@ function betPL(b){
 const betCost=b=>b.ew?2*b.stake:b.stake;
 function setManual(id,i,st){const b=bets.find(x=>x.id===id);if(!b)return;b.legs[i].manual=st;settle(b);saveBets();renderBets()}
 
+/* ============================== LAST 5 GAMES ============================== */
+// How often this bet would have won in each team's (or the player's) last 5 matches.
+function hit5(fx,m){
+  const p=m.id.split('|'),rowsOf=sd=>((sd==='h'?fx.hp:fx.ap)?.rows||[]).slice(0,5);
+  const count=(sd,fn)=>{let k=0,n=0;for(const r of rowsOf(sd)){const v=fn(r);if(v==null)continue;n++;if(v)k++}return n?[k,n]:null};
+  const cmp=(v,ou,l)=>v==null?null:ou==='O'?v>l:v<l;
+  const tv=(r,s)=>s==='fw'?r.a.fouls:r.f[s];
+  let o=null;
+  switch(p[0]){
+    case 'TEAM':o={[p[1]]:count(p[1],r=>cmp(tv(r,p[2]),p[3],+p[4]))};break;
+    case 'TOT':{const f=r=>r.f[p[1]]==null||r.a[p[1]]==null?null:cmp(r.f[p[1]]+r.a[p[1]],p[2],+p[3]);o={h:count('h',f),a:count('a',f)};break}
+    case 'RES':{const w={h:['W','L'],x:['D','D'],a:['L','W']}[p[1]];o={h:count('h',r=>r.res===w[0]),a:count('a',r=>r.res===w[1])};break}
+    case 'DC':{const w={'1X':['WD','LD'],'X2':['LD','WD'],'12':['WL','WL']}[p[1]];o={h:count('h',r=>w[0].includes(r.res)),a:count('a',r=>w[1].includes(r.res))};break}
+    case 'DNB':{const sd=p[1];o={[sd]:count(sd,r=>r.res==='D'?null:r.res==='W')};break}
+    case 'HCP':{const sd=p[1];o={[sd]:count(sd,r=>r.f.g==null?null:r.f.g-r.a.g+(+p[2])>0)};break}
+    case 'BTTS':{const y=p[1]==='Y',f=r=>r.f.g==null?null:(r.f.g>0&&r.a.g>0)===y;o={h:count('h',f),a:count('a',f)};break}
+    case 'MOST':{const s=p[1],sd=p[2],f=me=>r=>{const a=r.f[s],b=r.a[s];return a==null||b==null?null:sd==='x'?a===b:me?a>b:b>a};o={h:count('h',f(sd==='h')),a:count('a',f(sd==='a'))};break}
+    case 'PL':{const pl=((m.sd==='h'?fx.hp:fx.ap)?.players||[]).find(x=>String(x.id)===m.pid);if(!pl)return null;
+      const g=pl.games.filter(x=>x[m.st]!=null).slice(0,5);if(!g.length)return null;
+      return {p:[g.filter(x=>x[m.st]>=m.n).length,g.length],seq:g.map(x=>x[m.st]),rate:g.filter(x=>x[m.st]>=m.n).length/g.length}}
+    default:return null;
+  }
+  const parts=['h','a'].map(k=>o[k]).filter(Boolean);if(!parts.length)return null;
+  o.rate=parts.reduce((s,x)=>s+x[0],0)/parts.reduce((s,x)=>s+x[1],0);o.min=Math.min(...parts.map(x=>x[0]/x[1]));return o;
+}
+function h5HTML(h,fx){
+  if(!h)return '<span class="muted small">-</span>';
+  const c=r=>r>=0.8?'pos':r>=0.6?'':r>=0.4?'muted':'neg';
+  if(h.p)return `<span class="h5 ${c(h.rate)}" title="Last ${h.p[1]} appearances: ${h.seq.join(', ')}">${h.p[0]}/${h.p[1]}</span>`;
+  const nm=k=>k==='h'?(fx?.home||'Home'):(fx?.away||'Away');
+  return ['h','a'].filter(k=>h[k]).map(k=>`<span class="h5 ${c(h[k][0]/h[k][1])}" title="${esc(nm(k))}: happened in ${h[k][0]} of their last ${h[k][1]}">${k==='h'?'H':'A'} ${h[k][0]}/${h[k][1]}</span>`).join(' ');
+}
+
+/* ============================== DAY + KICK-OFF FILTERS ============================== */
+let dayF='all',sortF='time';
+const dayKey=ts=>{const d=new Date(ts*1000);return `${d.getFullYear()}-${d.getMonth()+1}-${d.getDate()}`};
+const dayOK=ts=>dayF==='all'||dayKey(ts)===dayF;
+function dayLabel(k){const t=dayKey(Date.now()/1000),tm=dayKey(Date.now()/1000+86400);if(k===t)return 'Today';if(k===tm)return 'Tomorrow';
+  const [y,mo,d]=k.split('-').map(Number);return new Date(y,mo-1,d).toLocaleDateString(undefined,{weekday:'short',day:'numeric'})}
+function filterBar(extraTs=[]){
+  const days=[...new Set([...fixtures.map(f=>f.ts),...extraTs].filter(Boolean).map(dayKey))].sort((a,b)=>{const t=k=>{const [y,m,d]=k.split('-').map(Number);return +new Date(y,m-1,d)};return t(a)-t(b)});
+  if(dayF!=='all'&&!days.includes(dayF))days.push(dayF);
+  return `<div class="chips filters" style="margin-bottom:12px"><span class="chip ${dayF==='all'?'on':''}" onclick="setDay('all')">All days</span>
+    ${days.map(k=>`<span class="chip ${dayF===k?'on':''}" onclick="setDay('${k}')">${dayLabel(k)}</span>`).join('')}
+    <span class="grow"></span><span class="chip ${sortF==='time'?'on':''}" onclick="setSort('time')">⏱ Kick-off first</span><span class="chip ${sortF==='value'?'on':''}" onclick="setSort('value')">Best first</span></div>`;
+}
+const byTime=(ts,score)=>(a,b)=>sortF==='time'?(ts(a)-ts(b))||(score(b)-score(a)):(score(b)-score(a))||(ts(a)-ts(b));
+function rerenderTab(){renderPicks();renderFixtures();if($('#s-daily')?.classList.contains('on')&&typeof renderDaily==='function')renderDaily();if($('#s-racing')?.classList.contains('on')&&typeof renderRacing==='function')renderRacing()}
+function setDay(k){dayF=k;rerenderTab()}
+function setSort(k){sortF=k;rerenderTab()}
+
 /* ============================== RENDERING ============================== */
 const pillOf=s=>`<span class="pill p-${s==='placed'?'won':s}">${{won:'WON',lost:'LOST',winning:'WINNING',losing:'LOSING',pending:'PENDING',void:'VOID',placed:'PLACED'}[s]||s}</span>`;
 const formHTML=f=>`<span class="form">${f.slice(0,6).map(r=>`<span class="f${r}">${r}</span>`).join('')}</span>`;
 function valuePicks(){
   const out=[];for(const fx of fixtures){if(!fx.markets)continue;for(const m of fx.markets)
-    if(m.odds&&m.edge>=S.minEdge&&m.p>=S.minP&&m.odds<=S.maxOdds&&fx.ts>Date.now()/1000-60)out.push({fx,m})}
-  return out.sort((a,b)=>b.m.edge-a.m.edge);
+    if(m.odds&&m.edge>=S.minEdge&&m.p>=S.minP&&m.odds<=S.maxOdds&&fx.ts>Date.now()/1000-60&&dayOK(fx.ts))out.push({fx,m})}
+  return out.sort(byTime(x=>x.fx.ts,x=>x.m.edge));
 }
 function renderPicks(){
   const el=$('#s-picks');
   if(!fixtures.length){el.innerHTML=`<div class="card"><h2>Welcome to BetLab</h2>
     <p>Hit <b>Scan fixtures</b>. For every Premier League, Championship, LaLiga, Bundesliga and Ligue 1 match in the next ${S.days} days, BetLab:</p>
-    <ol><li>Pulls each team's last ${S.formN} league matches from ${isEspn()?'ESPN':'SofaScore'}: shots on target, fouls committed and won, corners, cards, keeper saves, xG, and player-level stats.</li>
+    <ol><li>Pulls each team's last ${S.formN} league matches from ${isEspn()?'ESPN':'SofaScore'}: shots, shots on target, fouls committed and won, corners, cards, keeper saves, and every player's shots, goals, fouls and cards.</li>
     <li>Projects every stat as attack-rate × opponent concession-rate ÷ league average, weighted toward recent games, with home advantage applied.</li>
     <li>Runs ${S.sims.toLocaleString()} correlated simulations of each match (shots drive goals and saves, one shared tempo drives fouls and cards).</li>
-    <li>Compares the results with bookmaker odds to find <b>value singles</b>, and searches leg combinations for <b>bet builders</b> whose legs push each other up.</li></ol>
+    <li>Shows how often each bet landed in the <b>last 5 games</b>, compares the chance with <b>bet365</b> prices, and searches for <b>bet builders</b> whose legs push each other up.</li></ol>
     <p class="muted small">The first scan makes a few hundred requests. Finished-match stats are cached in your browser, so later scans are much faster.</p></div>`;return}
+  const now=Date.now()/1000,fxs=fixtures.filter(f=>f.markets&&dayOK(f.ts)&&f.ts>now-60); // picks: matches not yet started
   const vp=valuePicks();
-  const strong=[];for(const fx of fixtures)if(fx.markets)for(const m of fx.markets)
-    if(m.pm>=0.72&&m.pm<=0.9&&!m.odds&&!m.id.startsWith('RES')&&!m.id.startsWith('DC')&&!/TOT\|g\|O\|0\.5/.test(m.id))strong.push({fx,m});
+  // bets that landed in 4 or 5 of the last 5 for every team involved, and the model agrees
+  const streak=[];for(const fx of fxs)for(const m of fx.markets){const h=m.h5;if(!h||m.pm<0.6||m.pm>0.95)continue;
+    if(/^(RES|DC|CS|HCP|DNB)/.test(m.id)||/TOT\|g\|O\|0\.5/.test(m.id))continue;
+    const ok=h.p?h.p[1]>=4&&h.p[0]>=Math.max(4,h.p[1]-1)&&h.p[0]/h.p[1]>=0.8:['h','a'].every(k=>!h[k]||(h[k][1]>=4&&h[k][0]/h[k][1]>=0.8));
+    if(ok)streak.push({fx,m})}
+  const famBest=new Map();for(const x of streak){const k=x.fx.id+x.m.fam;const b=famBest.get(k);if(!b||x.m.pm<b.m.pm)famBest.set(k,x)} // the most generous line that still hit 4/5
+  const perFx={};const streakTop=[...famBest.values()].sort((a,b)=>(b.m.h5.rate+b.m.pm)-(a.m.h5.rate+a.m.pm)).filter(x=>(perFx[x.fx.id]=(perFx[x.fx.id]||0)+1)<=8).sort(byTime(x=>x.fx.ts,x=>x.m.h5.rate+x.m.pm)).slice(0,60);
+  const strong=[];for(const fx of fxs)for(const m of fx.markets)
+    if(m.pm>=0.72&&m.pm<=0.9&&!m.odds&&!/^(RES|DC|CS|HCP|DNB)/.test(m.id)&&!/TOT\|g\|O\|0\.5/.test(m.id))strong.push({fx,m});
   strong.sort((a,b)=>Math.abs(a.m.pm-0.8)-Math.abs(b.m.pm-0.8));
-  const famSeen=new Set();const strongTop=strong.filter(({fx,m})=>{const k=fx.id+m.fam;if(famSeen.has(k))return false;famSeen.add(k);return true}).sort((a,b)=>b.m.pm-a.m.pm).slice(0,30);
-  const blds=fixtures.filter(f=>f.builders?.length).flatMap(fx=>fx.builders.map((b,i)=>({fx,b,i}))).sort((a,b)=>b.b.lift-a.b.lift);
-  el.innerHTML=`
+  const famSeen=new Set();const strongTop=strong.filter(({fx,m})=>{const k=fx.id+m.fam;if(famSeen.has(k))return false;famSeen.add(k);return true}).sort(byTime(x=>x.fx.ts,x=>x.m.pm)).slice(0,40);
+  const blds=fxs.filter(f=>f.builders?.length).flatMap(fx=>fx.builders.map((b,i)=>({fx,b,i}))).sort(byTime(x=>x.fx.ts,x=>x.b.lift));
+  const nb=fixtures.reduce((s,f)=>s+(f.markets||[]).filter(m=>m.b365).length,0);
+  el.innerHTML=`${filterBar()}
   <div class="kpis">
-    <div class="kpi"><div class="l">Fixtures researched</div><div class="v">${fixtures.filter(f=>f.markets).length}</div></div>
+    <div class="kpi"><div class="l">Fixtures</div><div class="v">${fxs.length}</div></div>
+    <div class="kpi"><div class="l">bet365 prices found</div><div class="v">${nb}</div></div>
     <div class="kpi"><div class="l">Value singles</div><div class="v">${vp.length}</div></div>
     <div class="kpi"><div class="l">Bet builders</div><div class="v">${blds.length}</div></div>
-    <div class="kpi"><div class="l">Markets priced</div><div class="v">${fixtures.reduce((s,f)=>s+(f.markets?.length||0),0).toLocaleString()}</div></div>
   </div>
-  <div class="card"><h3>💰 Value singles <span class="muted small">where the model beats the bookmaker price by ${(S.minEdge*100).toFixed(0)}% or more</span>
+  <div class="card"><h3>🔥 Landed in 4+ of the last 5 <span class="muted small">for each team involved (or the player), and the model rates it 60%+</span></h3>
+    ${streakTop.length?`<div class="scroll"><table><tr><th class="hm">Kick-off</th><th>Match</th><th>Bet</th><th class="n">Last 5</th><th class="n">Model</th><th class="n">bet365</th><th></th></tr>
+    ${streakTop.map(({fx,m})=>`<tr><td class="small muted hm">${fmtTime(fx.ts)}</td><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fx.league}<span class="sm-only"> · ${fmtTime(fx.ts)}</span></div></td><td>${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}</td>
+      <td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.pm)}</td><td class="n">${m.b365?`<b>${odd(m.b365)}</b>`:`<span class="muted small">bet at ${(m.fair*1.05).toFixed(2)}+</span>`}</td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button></td></tr>`).join('')}</table></div>`
+    :'<div class="muted">Nothing hit 4 of the last 5 for both teams on this day.</div>'}</div>
+  <div class="card"><h3>💰 Value singles at bet365 <span class="muted small">model beats the bet365 price by ${(S.minEdge*100).toFixed(0)}% or more</span>
     <button class="sm ghost" style="float:right" onclick="trackAllValue()">Track all as 1u paper bets</button></h3>
-    ${vp.length?`<div class="scroll"><table><tr><th class="hm">Kick-off</th><th>Match</th><th>Bet</th><th class="n">Model</th><th class="n hm">Bookie</th><th class="n">Odds</th><th class="n">Edge</th><th class="n">Stake</th><th></th></tr>
-    ${vp.slice(0,40).map(({fx,m})=>`<tr><td class="small muted hm">${fmtTime(fx.ts)}</td><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fx.league} · ${fmtTime(fx.ts)}</div></td><td>${esc(m.label)}</td>
-      <td class="n">${pct(m.p)}</td><td class="n muted hm">${pct(m.mp)}</td><td class="n"><b>${odd(m.odds)}</b>${m.book?`<div class="muted small">${esc(m.book)}</div>`:''}</td><td class="n pos">+${(m.edge*100).toFixed(1)}%</td>
+    ${vp.length?`<div class="scroll"><table><tr><th class="hm">Kick-off</th><th>Match</th><th>Bet</th><th class="n">Last 5</th><th class="n">Model</th><th class="n">Odds</th><th class="n">Edge</th><th class="n">Stake</th><th></th></tr>
+    ${vp.slice(0,40).map(({fx,m})=>`<tr><td class="small muted hm">${fmtTime(fx.ts)}</td><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fx.league}<span class="sm-only"> · ${fmtTime(fx.ts)}</span></div></td><td>${esc(m.label)}</td>
+      <td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.p)}</td><td class="n"><b>${odd(m.odds)}</b>${m.book?`<div class="muted small">${esc(m.book)}</div>`:''}</td><td class="n pos">+${(m.edge*100).toFixed(1)}%</td>
       <td class="n">${money(m.kelly*S.bankroll)}</td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button> <button class="sm ghost" onclick="trackPick(${fx.id},'${m.id}')">Track</button></td></tr>`).join('')}</table></div>`
-    :'<div class="muted">No priced market clears the edge threshold right now. That is normal: bookmakers price 1X2 and goals sharply. Look at the stat props and builders below, where soft lines are more common.</div>'}
+    :`<div class="muted">No bet365 price clears the edge threshold${dayF!=='all'?' on this day':''}. bet365 has no public price feed, so BetLab only knows the bet365 prices quoted by freesupertips and Andy's Bet Club (${nb} found). For every other market use the "bet at" price: if bet365 offers that or more, it is value.</div>`}
     <div class="muted small" style="margin-top:6px">Model % = ${Math.round(S.trust*100)}% our simulation + ${Math.round((1-S.trust)*100)}% the bookmaker's margin-free price. Blending filters out false edges. Change it in Settings.</div></div>
   <div class="card"><h3>🧱 Bet builders <span class="muted small">correlated legs, priced jointly from the simulations</span></h3>
-    ${blds.length?blds.slice(0,24).map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">No builders yet.</div>'}
-    <div class="muted small">A <b>correlation boost</b> above 1.00× means the legs make each other more likely, for example a team out-shooting its opponent and also winning more corners. If a bookmaker prices the legs as unrelated, you get more than fair value. Compare the bookmaker's builder price with the "bet at" price before you place it.</div></div>
-  <div class="card"><h3>🎯 Strongest stat legs <span class="muted small">72–90% model probability, no bookmaker price in the feed. Check your bookmaker.</span></h3>
-    <div class="scroll"><table><tr><th>Match</th><th>Leg</th><th class="n">Prob</th><th class="n">Fair odds</th><th class="n">Bet at</th><th></th></tr>
+    ${blds.length?blds.slice(0,24).map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">No builders for this day.</div>'}
+    <div class="muted small">A <b>correlation boost</b> above 1.00× means the legs make each other more likely, for example a team out-shooting its opponent and also winning more corners. Build it in the bet365 bet builder and take it only if their price is at least the "bet at" price.</div></div>
+  <div class="card"><h3>🎯 Strongest stat legs <span class="muted small">72–90% model probability. Check the bet365 price against "bet at".</span></h3>
+    <div class="scroll"><table><tr><th>Match</th><th>Leg</th><th class="n">Last 5</th><th class="n">Prob</th><th class="n">Fair</th><th class="n">Bet at</th><th></th></tr>
     ${strongTop.map(({fx,m})=>`<tr><td>${esc(fx.home)} v ${esc(fx.away)}<div class="muted small">${fmtTime(fx.ts)}</div></td><td>${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}</td>
-    <td class="n">${pct(m.pm)}</td><td class="n">${m.fair.toFixed(2)}</td><td class="n"><b>${(m.fair*1.05).toFixed(2)}+</b></td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button></td></tr>`).join('')}</table></div></div>`;
+    <td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.pm)}</td><td class="n">${m.fair.toFixed(2)}</td><td class="n"><b>${(m.fair*1.05).toFixed(2)}+</b></td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button></td></tr>`).join('')}</table></div></div>`;
 }
 function builderHTML(fx,b,i){
   return `<div class="builder"><div class="hd"><span class="tag">${b.target.toUpperCase()}</span><b>${esc(fx.home)} v ${esc(fx.away)}</b><span class="muted small">${fx.league} · ${fmtTime(fx.ts)}</span>
   <span class="grow"></span><button class="sm" onclick="addBuilder(${fx.id},${i})">Add to slip</button><button class="sm ghost" onclick="trackBuilder(${fx.id},${i})">Track</button></div>
-  ${b.legs.map(id=>{const m=fx.markets.find(x=>x.id===id)||mkt(id,fx);return `<div class="leg">✔ ${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}<span class="lp">${pct(m.pm)}</span></div>`}).join('')}
-  <div class="small" style="margin-top:6px">Hit rate <b>${pct(b.joint)}</b> · Fair odds <b>${(1/b.joint).toFixed(2)}</b> · Bet at <b class="pos">${(1.05/b.joint).toFixed(2)}+</b> ·
-  Correlation boost <b class="${b.lift>=1?'pos':'neg'}">${b.lift.toFixed(2)}×</b> <span class="muted">(independent pricing would be ${(1/b.ind).toFixed(2)})</span></div></div>`;
+  ${b.legs.map(id=>{const m=fx.markets.find(x=>x.id===id)||mkt(id,fx);return `<div class="leg">✔ ${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}<span class="lp">${m.h5?h5HTML(m.h5,fx)+' · ':''}${pct(m.pm)}</span></div>`}).join('')}
+  <div class="small" style="margin-top:6px">Hit rate <b>${pct(b.joint)}</b> · Fair odds <b>${(1/b.joint).toFixed(2)}</b> · Bet at <b class="pos">${(1.05/b.joint).toFixed(2)}+</b> on bet365 ·
+  Correlation boost <b class="${b.lift>=1?'pos':'neg'}">${b.lift.toFixed(2)}×</b> <span class="muted">(independent pricing would be ${(1/b.ind).toFixed(2)})</span>${b.l5!=null?` · <span title="How many of the last 5 games of both teams every leg landed">All legs landed in <b>${b.l5[0]}/${b.l5[1]}</b> recent games</span>`:''}</div></div>`;
 }
 let openFx=new Set();
 function renderFixtures(){
   const el=$('#s-fixtures');
   if(!fixtures.length){el.innerHTML='<div class="card muted">Scan first.</div>';return}
-  const byL={};fixtures.forEach(f=>(byL[f.league]=byL[f.league]||[]).push(f));
-  el.innerHTML=Object.entries(byL).map(([lg,fs])=>`<h2>${lg}</h2>`+fs.map(fx=>{
-    const o=openFx.has(fx.id);const P=fx.P;
-    return `<div class="card"><div class="fx" onclick="toggleFx(${fx.id})"><span class="muted small" style="width:120px">${fmtTime(fx.ts)}</span>
+  const list=fixtures.filter(f=>dayOK(f.ts)).sort(sortF==='time'?(a,b)=>a.ts-b.ts:(a,b)=>(b.markets?.filter(m=>m.edge>0).length||0)-(a.markets?.filter(m=>m.edge>0).length||0)||a.ts-b.ts);
+  let lastDay='';
+  el.innerHTML=filterBar()+(list.length?'':'<div class="card muted">No fixtures on this day.</div>')+list.map(fx=>{
+    const o=openFx.has(fx.id);const P=fx.P;const d=dayKey(fx.ts);const hd=sortF==='time'&&d!==lastDay?`<h2>${dayLabel(d)}</h2>`:'';lastDay=d;
+    const nb=(fx.markets||[]).filter(m=>m.b365).length;
+    return `${hd}<div class="card"><div class="fx" onclick="toggleFx(${fx.id})"><span class="muted small" style="width:120px">${new Date(fx.ts*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}<br>${esc(fx.league)}</span>
       <span class="t">${esc(fx.home)} ${fx.hp?formHTML(fx.hp.form):''} <span class="muted">v</span> ${esc(fx.away)} ${fx.ap?formHTML(fx.ap.form):''}</span>
-      ${fx.xi?'<span class="tag">XI CONFIRMED</span>':''}${fx.ev.status?.type==='inprogress'?'<span class="pill p-live">LIVE</span>':''}
+      ${fx.xi?'<span class="tag">XI CONFIRMED</span>':''}${nb?`<span class="tag">bet365 ×${nb}</span>`:''}${fx.ev.status?.type==='inprogress'?'<span class="pill p-live">LIVE</span>':''}
       ${P?`<span class="small muted">xG ${P.h.gExp.toFixed(2)}–${P.a.gExp.toFixed(2)}</span>`:`<span class="small neg">${esc(fx.err||'loading…')}</span>`}<span>${o?'▲':'▼'}</span></div>
-      ${o&&P?fixtureDetail(fx):''}</div>`}).join('')).join('');
+      ${o&&P?fixtureDetail(fx):''}</div>`}).join('');
 }
 function toggleFx(id){openFx.has(id)?openFx.delete(id):openFx.add(id);renderFixtures()}
+function playersHTML(fx,sd){
+  const prof=sd==='h'?fx.hp:fx.ap,team=sd==='h'?fx.home:fx.away;
+  const pls=(prof.players||[]).filter(p=>fx.xi?.[sd]?fx.xi[sd].has(p.id):p.regular).sort((a,b)=>(b.s.sot||0)-(a.s.sot||0));
+  if(!pls.length)return '';
+  const cell=(p,k)=>{const g=p.games.slice(0,5).filter(x=>x[k]!=null);if(!g.length)return '<td class="n muted">-</td>';const tot=g.reduce((s,x)=>s+x[k],0),hit=g.filter(x=>x[k]>=1).length;
+    return `<td class="n" title="Last ${g.length}: ${g.map(x=>x[k]).join(', ')}">${tot} <span class="muted">(${hit}/${g.length})</span></td>`};
+  return `<h3 style="margin-top:12px">${esc(team)} players: last 5 appearances</h3><div class="scroll"><table class="small"><tr><th>Player</th><th class="n">Apps</th><th class="n">Shots</th><th class="n">SoT</th><th class="n">Goals</th><th class="n">Fouls</th><th class="n">Fouled</th><th class="n">YC</th></tr>
+    ${pls.map(p=>`<tr><td>${esc(p.name)} <span class="muted">${esc(p.pos||'')}</span></td><td class="n">${Math.min(5,p.games.length)}</td>${['sh','sot','g','fc','fw','yc'].map(k=>cell(p,k)).join('')}</tr>`).join('')}</table></div>
+    <div class="small muted">Total over the last 5 appearances, with (games with 1 or more) in brackets. Hover a number for game by game.</div>`;
+}
 function fixtureDetail(fx){
   const P=fx.P,rows=[['Goals (xG-blend)',P.h.gExp,P.a.gExp],['Shots on target',P.h.sot,P.a.sot],['Total shots',P.h.shots,P.a.shots],['Corners',P.h.corners,P.a.corners],
     ['Fouls committed',P.h.fouls,P.a.fouls],['Fouls won',P.a.fouls,P.h.fouls],['Yellow cards',P.h.yc,P.a.yc],['GK saves',P.a.sot*(1-P.a.conv),P.h.sot*(1-P.h.conv)]];
   const groups={};for(const m of fx.markets){const g=m.id.split('|')[0];(groups[g]=groups[g]||[]).push(m)}
-  const gname={RES:'Match result',DC:'Double chance',BTTS:'Both teams to score',TOT:'Match totals',TEAM:'Team props',MOST:'Team with most…',PL:'Player props'};
-  const mrow=m=>`<tr><td>${esc(m.label)}</td><td class="n">${pct(m.pm)}</td><td class="n">${m.fair.toFixed(2)}</td><td class="n">${m.odds?odd(m.odds):'<span class="muted">-</span>'}</td>
+  const gname={RES:'Match result',DC:'Double chance',DNB:'Draw no bet',HCP:'Handicap',CS:'Correct score',BTTS:'Both teams to score',TOT:'Match totals',TEAM:'Team props',MOST:'Team with most…',PL:'Player props'};
+  const mrow=m=>`<tr><td>${esc(m.label)}</td><td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.pm)}</td><td class="n">${m.fair.toFixed(2)}</td><td class="n">${m.b365?`<b>${odd(m.b365)}</b>`:`<span class="muted">${(m.fair*1.05).toFixed(2)}+</span>`}</td>
     <td class="n ${m.edge>0?'pos':'neg'}">${m.edge!=null?(m.edge*100).toFixed(1)+'%':''}</td><td><button class="sm" onclick="addToSlip(${fx.id},'${m.id}')">+</button></td></tr>`;
-  const recent=p=>`<table class="small"><tr><th>Opp</th><th></th><th class="n">Score</th><th class="n">SoT</th><th class="n">Crn</th><th class="n">Fouls</th><th class="n">YC</th></tr>
-    ${p.rows.map(r=>`<tr><td>${esc(r.opp)}</td><td class="muted">${r.isH?'H':'A'}</td><td class="n">${r.score}</td><td class="n">${r.f.sot??'-'}–${r.a.sot??'-'}</td><td class="n">${r.f.corners??'-'}–${r.a.corners??'-'}</td><td class="n">${r.f.fouls??'-'}–${r.a.fouls??'-'}</td><td class="n">${r.f.yc??'-'}–${r.a.yc??'-'}</td></tr>`).join('')}</table>`;
+  const recent=p=>`<table class="small"><tr><th>Opp</th><th></th><th class="n">Score</th><th class="n">Shots</th><th class="n">SoT</th><th class="n">Crn</th><th class="n">Fouls</th><th class="n">YC</th></tr>
+    ${p.rows.slice(0,5).map(r=>`<tr><td>${esc(r.opp)}</td><td class="muted">${r.isH?'H':'A'}</td><td class="n">${r.score}</td><td class="n">${r.f.shots??'-'}–${r.a.shots??'-'}</td><td class="n">${r.f.sot??'-'}–${r.a.sot??'-'}</td><td class="n">${r.f.corners??'-'}–${r.a.corners??'-'}</td><td class="n">${r.f.fouls??'-'}–${r.a.fouls??'-'}</td><td class="n">${r.f.yc??'-'}–${r.a.yc??'-'}</td></tr>`).join('')}</table>`;
+  const order=['RES','DC','DNB','HCP','BTTS','TOT','TEAM','MOST','PL','CS'];
   return `<div style="margin-top:12px" class="grid2">
     <div><h3>Projected stats</h3><table><tr><th>Stat</th><th class="n">${esc(fx.home)}</th><th class="n">${esc(fx.away)}</th><th class="n">Total</th></tr>
       ${rows.map(r=>`<tr><td>${r[0]}</td><td class="n">${r[1].toFixed(2)}</td><td class="n">${r[2].toFixed(2)}</td><td class="n muted">${(r[1]+r[2]).toFixed(2)}</td></tr>`).join('')}</table>
       ${typeof booksHTML==='function'?booksHTML(fx):''}
       ${(fx.builders||[]).map((b,i)=>builderHTML(fx,b,i)).join('')}
-      <h3 style="margin-top:12px">${esc(fx.home)}: last ${fx.hp.n} (for–against)</h3>${recent(fx.hp)}
-      <h3 style="margin-top:12px">${esc(fx.away)}: last ${fx.ap.n} (for–against)</h3>${recent(fx.ap)}</div>
-    <div class="scroll" style="max-height:900px">${Object.entries(groups).map(([g,ms])=>`<h3>${gname[g]||g}</h3><table><tr><th>Market</th><th class="n">Model</th><th class="n">Fair</th><th class="n">Odds</th><th class="n">Edge</th><th></th></tr>${ms.map(mrow).join('')}</table>`).join('')}</div></div>`;
+      <h3 style="margin-top:12px">${esc(fx.home)}: last 5 (for–against)</h3>${recent(fx.hp)}
+      <h3 style="margin-top:12px">${esc(fx.away)}: last 5 (for–against)</h3>${recent(fx.ap)}
+      ${playersHTML(fx,'h')}${playersHTML(fx,'a')}</div>
+    <div class="scroll" style="max-height:1100px"><div class="small muted">Last 5: how many of each team's last 5 games (H = ${esc(fx.home)}, A = ${esc(fx.away)}) or the player's last 5 appearances this bet would have won. bet365 column: their price where known, otherwise the minimum price worth taking.</div>
+    ${Object.entries(groups).sort((a,b)=>order.indexOf(a[0])-order.indexOf(b[0])).map(([g,ms])=>`<h3>${gname[g]||g}</h3><table><tr><th>Market</th><th class="n">Last 5</th><th class="n">Model</th><th class="n">Fair</th><th class="n">bet365</th><th class="n">Edge</th><th></th></tr>${ms.map(mrow).join('')}</table>`).join('')}</div></div>`;
 }
 let liveList=[];
 async function loadLive(){
@@ -883,6 +990,7 @@ function renderSettings(){
     <div><label>Data source</label><select data-k="source"><option value="espn" ${S.source==='espn'?'selected':''}>ESPN (works on any device)</option><option value="sofascore" ${S.source==='sofascore'?'selected':''}>SofaScore (needs node server.js on your computer)</option></select></div>
     ${f('apiBase','SofaScore API base URL','text')}
     <div><label>The Odds API key (free at the-odds-api.com): bookmaker prices from Sky Bet, Paddy Power, Betfair and more</label><input data-k="oddsKey" type="text" value="${esc(S.oddsKey)}" placeholder="paste your key" autocomplete="off"><div class="small muted">${typeof oddsQuota!=='undefined'&&oddsQuota?`${oddsQuota.left} requests left this month`:'Kept only in this browser. Each scan uses about 2 requests per league.'}</div></div>
+    <div><label>Prices to compare against</label><select data-k="book"><option value="bet365" ${S.book==='bet365'?'selected':''}>bet365 only</option><option value="best" ${S.book!=='bet365'?'selected':''}>Best price from any bookmaker</option></select><div class="small muted">bet365 has no public price feed. BetLab reads the bet365 prices quoted by freesupertips and Andy's Bet Club.</div></div>
     ${f('dataBase','Tips and racing feed URL (leave empty for the default)','text')}
   </div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="saveSettings()">Save</button>
   <button class="ghost" onclick="exportBets()">Export bets</button><button class="ghost" onclick="$('#imp').click()">Import bets</button>

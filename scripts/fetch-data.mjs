@@ -56,6 +56,28 @@ async function freesupertips() {
   return tips;
 }
 
+/* ---------------- Freesupertips match previews (bet365 prices per match) ---------------- */
+async function fstPredictions() {
+  const idx = await get('https://www.freesupertips.com/predictions/');
+  const links = [...new Set([...idx.matchAll(/href="(\/predictions\/[a-z0-9-]+-predictions-betting-tips-match-previews\/)"/g)].map(m => m[1]))].slice(0, 60);
+  const pages = await pool(links, 4, async l => {
+    const ps = nextData(await get('https://www.freesupertips.com' + l))?.props?.pageProps?.responses?.predictionsSingle;
+    const e = Array.isArray(ps) ? ps[0] : ps; if (!e) return [];
+    const teams = e.teams || [], H = teams.find(t => t.homeAway === 'home')?.name, A = teams.find(t => t.homeAway === 'away')?.name;
+    const event = text(e.title).replace(/\s*Predictions?$/i, ''), start = iso(e.start), comp = e.competition?.[0]?.name || e.competition?.name || null;
+    return (e.tips || []).filter(t => Number(t.odds) > 1 && t.textOne).map((t, i) => {
+      const bk = (t.betslipTableData?.bookmakers || [])[0];
+      return {
+        src: 'Freesupertips', id: `fstp${e.id}_${i}`, title: text(t.textOne), kind: 'Match preview', sport: 'football', start, competition: comp,
+        odds: +Number(t.odds).toFixed(2), fractional: t.oddsFractional || null, bookie: bk?.name || 'bet365', confidence: Number(t.confidence) || null,
+        url: 'https://www.freesupertips.com' + l,
+        legs: [{ event, start, home: H, away: A, marketName: text(t.title), selection: text(t.textOne), odds: +Number(t.odds).toFixed(2), reason: excerpt(t.reasoning?.description ?? t.reasoning) }],
+      };
+    });
+  });
+  return pages.filter(Array.isArray).flat();
+}
+
 /* ---------------- Andy's Bet Club (Nuxt payload) ---------------- */
 function nuxtPayload(html) {
   const m = [...html.matchAll(/<script[^>]*>(\[\{"data"[\s\S]*?)<\/script>/g)][0];
@@ -163,9 +185,9 @@ async function run(name, fn) {
   catch (e) { sources[name] = { ok: false, error: String(e.message || e) }; return []; }
 }
 
-const [fst, abc, races, sofa] = await Promise.all([run('freesupertips', freesupertips), run('andysbetclub', andysbetclub), run('sportinglife', sportingLife), sofascoreProbe()]);
+const [fst, fstp, abc, races, sofa] = await Promise.all([run('freesupertips', freesupertips), run('fst_previews', fstPredictions), run('andysbetclub', andysbetclub), run('sportinglife', sportingLife), sofascoreProbe()]);
 fs.mkdirSync(OUT, { recursive: true });
 const updated = new Date().toISOString();
-fs.writeFileSync(path.join(OUT, 'tips.json'), JSON.stringify({ updated, sources, sofascore: sofa, tips: [...fst, ...abc] }));
+fs.writeFileSync(path.join(OUT, 'tips.json'), JSON.stringify({ updated, sources, sofascore: sofa, tips: [...fst, ...fstp, ...abc] }));
 fs.writeFileSync(path.join(OUT, 'racing.json'), JSON.stringify({ updated, races }));
 console.log(JSON.stringify({ updated, sources, sofascore: sofa }, null, 1));
