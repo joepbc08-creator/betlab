@@ -126,7 +126,7 @@ svg text{fill:var(--mut);font-size:10px}
 </main>
 <aside><div class="card slip" id="slip"></div></aside>
 </div>
-<footer>BetLab is a statistical research tool. It does not guarantee profit, and no model beats bookmakers every week. Bet only what you can afford to lose. 18+ · BeGambleAware.org · Data: SofaScore public API.</footer>
+<footer>BetLab is a statistical research tool. It does not guarantee profit, and no model beats bookmakers every week. Bet only what you can afford to lose. 18+ · BeGambleAware.org · Data: ESPN and SofaScore public data.</footer>
 
 <script>
 'use strict';
@@ -139,8 +139,8 @@ const LEAGUES=[
   {id:34,name:'Ligue 1',short:'Ligue 1'}];
 const LIDS=new Set(LEAGUES.map(l=>l.id));
 const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
-const DEF={apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
-  formN:8,days:3,sims:10000,trust:0.45,leagues:LEAGUES.map(l=>l.id),refresh:60,players:true,maxOdds:4.5,minP:0.25};
+const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
+  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,players:true,maxOdds:4.5,minP:0.25};
 const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
   set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
 let S={...DEF,...store.get('settings',{})};
@@ -160,7 +160,7 @@ function pump(){
     (async()=>{
       for(let attempt=0;attempt<3;attempt++){
         try{
-          const r=await fetch(S.apiBase+j.path,{headers:{Accept:'application/json'}});
+          const r=await fetch(j.path.startsWith('http')?j.path:S.apiBase+j.path,{headers:{Accept:'application/json'}});
           if(r.status===404||r.status===204)return j.res(null);
           if(r.status===429||r.status>=500){await sleep(1500*(attempt+1));continue}
           if(!r.ok)throw new Error('HTTP '+r.status);
@@ -202,19 +202,88 @@ function parseLineups(js){
       sot:st.onTargetScoringAttempt||0,fc:st.fouls||0,fw:st.wasFouled||0,sv:st.saves||0}}).filter(p=>p.id);
   return {confirmed:!!js.confirmed,h:side(js.home),a:side(js.away)};
 }
+/* ============================== ESPN ADAPTER ==============================
+   ESPN's public API allows requests from any website, so the hosted page works on any device.
+   Its events are converted into the SofaScore-shaped objects the rest of the app uses. */
+const ESPN='https://site.api.espn.com/apis/site/v2/sports/soccer';
+const SLUG={17:'eng.1',18:'eng.2',8:'esp.1',35:'ger.1',34:'fra.1'};
+const LID_OF=Object.fromEntries(Object.entries(SLUG).map(([k,v])=>[v,+k]));
+const isEspn=()=>S.source==='espn';
+const ck=id=>(isEspn()?'e':'')+id; // keep the two sources' caches apart
+const amer=ml=>{const v=num(ml);if(v==null||v===0)return null;return v>0?1+v/100:1+100/Math.abs(v)};
+function espnStatus(st){const t=st?.type||{},n=t.name||'';
+  let type=t.state==='pre'?'notstarted':t.state==='in'?'inprogress':'finished';
+  if(/POSTPONED/.test(n))type='postponed';else if(/CANCEL|ABANDON/.test(n))type='canceled';
+  else if(t.state==='post'&&!t.completed)type='canceled';
+  return {type,code:n==='STATUS_HALFTIME'?31:st?.period===2?7:6,description:t.shortDetail||t.description||'',
+    clock:t.state==='in'?(n==='STATUS_HALFTIME'?'HT':st.displayClock||t.shortDetail):null}}
+function espnEvent(e,lid){
+  const c=e.competitions?.[0]||e,comp=c.competitors||[];
+  const H=comp.find(x=>x.homeAway==='home'),A=comp.find(x=>x.homeAway==='away');
+  const sc=x=>{const v=x?.score;return v==null?null:typeof v==='object'?num(v.value??v.displayValue):num(v)};
+  const tm=x=>({id:+x.team.id,name:x.team.displayName||x.team.name,shortName:x.team.shortDisplayName||x.team.displayName||x.team.name});
+  const status=espnStatus(c.status||e.status);
+  return {id:+e.id,startTimestamp:Math.floor(Date.parse(e.date||c.date)/1000),homeTeam:tm(H),awayTeam:tm(A),
+    homeScore:status.type==='notstarted'?{}:{current:sc(H)??0},awayScore:status.type==='notstarted'?{}:{current:sc(A)??0},
+    status,tournament:{uniqueTournament:{id:lid,name:LEAGUES.find(l=>l.id===lid)?.name||''}}};
+}
+const espnSummary=(id,ttl)=>api(`${ESPN}/all/summary?event=${id}`,ttl);
+const EK={shotsOnTarget:'sot',totalShots:'shots',foulsCommitted:'fouls',wonCorners:'corners',yellowCards:'yc',saves:'saves',possessionPct:'poss',redCards:'rc'};
+function espnStats(sum){
+  const ts=sum?.boxscore?.teams;if(!ts||ts.length<2)return null;const out={};
+  for(const t of ts){const o={};for(const x of t.statistics||[]){const k=EK[x.name];if(k)o[k]=num(x.displayValue)}out[t.homeAway==='away'?'a':'h']=o}
+  if(!out.h||!out.a||out.h.sot==null)return null;return {h:out.h,a:out.a};
+}
+function espnLineups(sum){
+  const r=sum?.rosters;if(!r||!r.length||!r.some(t=>t.roster?.length))return null;const out={confirmed:false,h:[],a:[]};
+  for(const t of r){const side=t.homeAway==='away'?'a':'h';
+    for(const p of t.roster||[]){const st={};for(const x of p.stats||[])st[x.name]=x.value;
+      const played=p.starter||p.subbedIn,min=!played?0:p.starter?(p.subbedOut?65:90):25;
+      out[side].push({id:+p.athlete?.id,name:p.athlete?.shortName||p.athlete?.displayName,pos:p.position?.abbreviation==='G'?'G':p.position?.abbreviation,
+        sub:!p.starter,min,sot:st.shotsOnTarget||0,fc:st.foulsCommitted||0,fw:st.foulsSuffered||0,sv:st.saves||0})}
+    if((t.roster||[]).some(p=>p.starter))out.confirmed=true}
+  out.h=out.h.filter(p=>p.id);out.a=out.a.filter(p=>p.id);return out;
+}
+function espnOdds(sum){
+  const o=(sum?.odds||[])[0]||(sum?.pickcenter||[])[0];if(!o)return {};const m={},ml=o.moneyline||{};
+  const cl=x=>amer(x?.close?.odds??x?.open?.odds);
+  const h=amer(o.homeTeamOdds?.moneyLine)??cl(ml.home),a=amer(o.awayTeamOdds?.moneyLine)??cl(ml.away),d=amer(o.drawOdds?.moneyLine)??cl(ml.draw);
+  if(h)m['RES|h']=h;if(a)m['RES|a']=a;if(d)m['RES|x']=d;
+  const line=num(o.overUnder);
+  if(line!=null&&Math.abs(line%1)===0.5){const ov=amer(o.overOdds),un=amer(o.underOdds);if(ov)m[`TOT|g|O|${line}`]=ov;if(un)m[`TOT|g|U|${line}`]=un}
+  return m;
+}
+const ymd=d=>`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
+async function espnFixtures(L){
+  const out=[],seen=new Set();
+  for(let i=0;i<=S.days;i++){const js=await api(`${ESPN}/${SLUG[L.id]}/scoreboard?dates=${ymd(new Date(Date.now()+i*864e5))}`,5*60e3).catch(()=>null);
+    for(const e of js?.events||[]){const ev=espnEvent(e,L.id);if(!seen.has(ev.id)){seen.add(ev.id);out.push(ev)}}}
+  return out;
+}
+/* Fetch one match's current state, stats and lineups from whichever source is selected. */
+async function matchDetail(id,needLn){
+  if(isEspn()){const sum=await espnSummary(id,15000);const c=sum?.header?.competitions?.[0];if(!c)return null;
+    const ev=espnEvent({id,date:c.date,competitions:[c]},LID_OF[sum.header?.league?.slug]||null);
+    return {ev,st:espnStats(sum),ln:espnLineups(sum)}}
+  const evj=await api(`/event/${id}`,15000);const ev=evj?.event;if(!ev)return null;let st=null,ln=null;
+  if(['inprogress','finished'].includes(ev.status?.type)){
+    st=parseStats(await api(`/event/${id}/statistics`,15000).catch(()=>null));
+    if(needLn)ln=parseLineups(await api(`/event/${id}/lineups`,30000).catch(()=>null))}
+  return {ev,st,ln};
+}
 async function eventStats(e){
-  if(evCache[e.id])return evCache[e.id];
-  const st=parseStats(await api(`/event/${e.id}/statistics`,864e5).catch(()=>null));
+  const key=ck(e.id);if(evCache[key])return evCache[key];
+  const st=isEspn()?espnStats(await espnSummary(e.id,864e5).catch(()=>null)):parseStats(await api(`/event/${e.id}/statistics`,864e5).catch(()=>null));
   const r={hg:e.homeScore?.current??0,ag:e.awayScore?.current??0,h:st?.h||{},a:st?.a||{},ok:!!st};
-  if(e.status?.type==='finished'){evCache[e.id]=r;saveCaches()}
+  if(e.status?.type==='finished'){evCache[key]=r;saveCaches()}
   return r;
 }
 async function eventLineups(e){
-  if(lnCache[e.id])return lnCache[e.id];
-  const ln=parseLineups(await api(`/event/${e.id}/lineups`,864e5).catch(()=>null));
+  const key=ck(e.id);if(lnCache[key])return lnCache[key];
+  const ln=isEspn()?espnLineups(await espnSummary(e.id,864e5).catch(()=>null)):parseLineups(await api(`/event/${e.id}/lineups`,864e5).catch(()=>null));
   if(ln&&e.status?.type==='finished'){
     // keep only players who actually played to save space
-    lnCache[e.id]={h:ln.h.filter(p=>p.min>0),a:ln.a.filter(p=>p.min>0)};saveCaches();return lnCache[e.id];
+    lnCache[key]={h:ln.h.filter(p=>p.min>0),a:ln.a.filter(p=>p.min>0)};saveCaches();return lnCache[key];
   }
   return ln;
 }
@@ -224,10 +293,11 @@ const STATS=['g','sot','shots','fouls','corners','yc','saves','xg'];
 const BASE={g:1.38,sot:4.5,shots:12.5,fouls:11.2,corners:5.0,yc:2.1,saves:3.1,xg:1.4};
 const HA={g:[1.10,0.90],sot:[1.08,0.92],shots:[1.07,0.93],corners:[1.07,0.93],fouls:[0.98,1.02],yc:[0.93,1.07],xg:[1.10,0.90],saves:[0.95,1.05]};
 const teamCache=new Map();
-async function teamForm(team){
+async function teamForm(team,lid){
   if(teamCache.has(team.id))return teamCache.get(team.id);
   const pr=(async()=>{
-    const js=await api(`/team/${team.id}/events/last/0`,30*60e3);
+    const js=isEspn()?{events:((await api(`${ESPN}/${SLUG[lid]}/teams/${team.id}/schedule`,30*60e3))?.events||[]).map(e=>espnEvent(e,lid))}
+      :await api(`/team/${team.id}/events/last/0`,30*60e3);
     let evs=(js?.events||[]).filter(e=>e.status?.type==='finished');
     const lg=evs.filter(e=>LIDS.has(e.tournament?.uniqueTournament?.id));
     if(lg.length>=4)evs=lg; // prefer league matches; cups distort stats
@@ -271,7 +341,9 @@ function profile(team,rows){
   }
   return p;
 }
-const shrink=(v,w,L,K=2)=>v==null?L:(w*v+K*L)/(w+K);
+// pull small samples toward the league average; goals are the noisiest stat so they get the most
+const SHR={g:7,xg:5,sot:4,shots:4,corners:4,fouls:4,yc:5,saves:4};
+const shrink=(v,w,L,K=4)=>v==null?L:(w*v+K*L)/(w+K);
 function leagueBase(lid){
   const agg={};for(const s of STATS)agg[s]=[0,0];
   for(const fx of fixtures)if(fx.lid===lid)for(const p of [fx.hp,fx.ap])if(p)for(const r of p.rows)for(const s of STATS)if(r.f[s]!=null){agg[s][0]+=r.f[s];agg[s][1]++}
@@ -282,7 +354,7 @@ function leagueBase(lid){
 function project(fx){
   const L=leagueBase(fx.lid),H=fx.hp,A=fx.ap;
   const lam=(s,att,def,side)=>{const Ls=L[s]||BASE[s];
-    return Ls*(shrink(att.f[s],att.w[s],Ls)/Ls)*(shrink(def.a[s],def.w[s],Ls)/Ls)*(HA[s]?HA[s][side]:1)};
+    return Ls*(shrink(att.f[s],att.w[s],Ls,SHR[s])/Ls)*(shrink(def.a[s],def.w[s],Ls,SHR[s])/Ls)*(HA[s]?HA[s][side]:1)};
   const P={h:{},a:{},L};
   for(const s of ['sot','corners','fouls','yc','xg','g','shots','saves']){P.h[s]=lam(s,H,A,0);P.a[s]=lam(s,A,H,1)}
   for(const sd of ['h','a']){const x=P[sd];const hasXg=(sd==='h'?H:A).w.xg>0;
@@ -418,6 +490,8 @@ async function scan(){
     let i=0;const lg=LEAGUES.filter(l=>S.leagues.includes(l.id));
     for(const L of lg){
       setStatus(`Loading ${L.name} fixtures…`);setProg(0.05+0.1*(i++/lg.length));
+      const add=e=>list.push({id:e.id,lid:L.id,league:L.name,ev:e,ts:e.startTimestamp,home:e.homeTeam.shortName||e.homeTeam.name,away:e.awayTeam.shortName||e.awayTeam.name,ht:e.homeTeam,at:e.awayTeam});
+      if(isEspn()){(await espnFixtures(L)).filter(e=>e.startTimestamp<=until&&e.startTimestamp>=now-3*3600&&['notstarted','inprogress'].includes(e.status.type)).forEach(add);continue}
       const sid=await seasonId(L.id);if(!sid)continue;
       for(let page=0;page<2;page++){
         const js=await api(`/unique-tournament/${L.id}/season/${sid}/events/next/${page}`,10*60e3).catch(()=>null);
@@ -432,11 +506,14 @@ async function scan(){
     setStatus(`Researching ${list.length} fixtures: last ${S.formN} matches per team…`);
     await Promise.all(list.map(async fx=>{
       try{
-        const [hp,ap,odds,ln]=await Promise.all([teamForm(fx.ht),teamForm(fx.at),
+        let hp,ap,L;
+        if(isEspn()){let sum;[hp,ap,sum]=await Promise.all([teamForm(fx.ht,fx.lid),teamForm(fx.at,fx.lid),espnSummary(fx.id,5*60e3).catch(()=>null)]);
+          fx.odds=espnOdds(sum);L=S.players?espnLineups(sum):null}
+        else{let odds,ln;[hp,ap,odds,ln]=await Promise.all([teamForm(fx.ht,fx.lid),teamForm(fx.at,fx.lid),
           api(`/event/${fx.id}/odds/1/all`,5*60e3).catch(()=>null),
           S.players?api(`/event/${fx.id}/lineups`,5*60e3).catch(()=>null):null]);
-        fx.hp=hp;fx.ap=ap;fx.odds=parseOdds(odds);
-        const L=parseLineups(ln);
+          fx.odds=parseOdds(odds);L=parseLineups(ln)}
+        fx.hp=hp;fx.ap=ap;
         if(L&&L.confirmed){fx.xi={h:new Set(L.h.filter(p=>!p.sub).map(p=>p.id)),a:new Set(L.a.filter(p=>!p.sub).map(p=>p.id))}}
       }catch(e){fx.err=String(e.message||e)}
       done++;setProg(0.15+0.7*done/list.length);setStatus(`Researched ${done}/${list.length} fixtures · ${reqDone} requests`);
@@ -450,9 +527,10 @@ async function scan(){
     setStatus(`Scanned ${fixtures.length} fixtures · ${reqDone} requests${reqFail?' · '+reqFail+' failed':''} · ${new Date().toLocaleTimeString()}`);
   }catch(e){
     console.error(e);setStatus('Scan failed');
-    $('#banner').innerHTML=`<div class="banner"><b>Couldn't reach SofaScore</b> (${esc(e.message)}).<br>
-    SofaScore blocks some direct browser and cloud requests. Run the bundled proxy: <code>node server.js</code>, then open
-    <code>http://localhost:8787</code>. It sets the API base to <code>/api/v1</code> automatically.</div>`;
+    $('#banner').innerHTML=isEspn()?`<div class="banner"><b>Couldn't reach ESPN</b> (${esc(e.message)}). Check your internet connection and try again.</div>`
+    :`<div class="banner"><b>Couldn't reach SofaScore</b> (${esc(e.message)}).<br>
+    SofaScore blocks direct requests from websites. Switch <b>Settings → Data source</b> to ESPN, or run <code>node server.js</code> on your computer and open
+    <code>http://localhost:8787</code>.</div>`;
   }finally{scanning=false;$('#scanBtn').disabled=false;setProg(1);setTimeout(()=>setProg(0),600);renderAll()}
 }
 function analyse(fx){
@@ -582,12 +660,7 @@ async function refreshBets(){
   const needLn=new Set(open.flatMap(b=>b.legs.filter(l=>l.mid.startsWith('PL|')).map(l=>l.eventId)));
   await Promise.all(ids.map(async id=>{
     try{
-      const evj=await api(`/event/${id}`,15000);const ev=evj?.event;if(!ev)return;
-      const t=ev.status?.type;let st=null,ln=null;
-      if(t==='inprogress'||t==='finished'){
-        st=parseStats(await api(`/event/${id}/statistics`,15000).catch(()=>null));
-        if(needLn.has(id))ln=parseLineups(await api(`/event/${id}/lineups`,30000).catch(()=>null));
-      }
+      const d=await matchDetail(id,needLn.has(id));if(!d)return;const {ev,st,ln}=d;const t=ev.status?.type;
       liveInfo[id]={ev,st,ln,t,o:actualOutcome(ev,st,ln),at:Date.now()};
     }catch(e){console.warn('refresh',id,e)}
   }));
@@ -633,7 +706,7 @@ function renderPicks(){
   const el=$('#s-picks');
   if(!fixtures.length){el.innerHTML=`<div class="card"><h2>Welcome to BetLab</h2>
     <p>Hit <b>Scan fixtures</b>. For every Premier League, Championship, LaLiga, Bundesliga and Ligue 1 match in the next ${S.days} days, BetLab:</p>
-    <ol><li>Pulls each team's last ${S.formN} league matches from SofaScore: shots on target, fouls committed and won, corners, cards, keeper saves, xG, and player-level stats.</li>
+    <ol><li>Pulls each team's last ${S.formN} league matches from ${isEspn()?'ESPN':'SofaScore'}: shots on target, fouls committed and won, corners, cards, keeper saves, xG, and player-level stats.</li>
     <li>Projects every stat as attack-rate × opponent concession-rate ÷ league average, weighted toward recent games, with home advantage applied.</li>
     <li>Runs ${S.sims.toLocaleString()} correlated simulations of each match (shots drive goals and saves, one shared tempo drives fouls and cards).</li>
     <li>Compares the results with bookmaker odds to find <b>value singles</b>, and searches leg combinations for <b>bet builders</b> whose legs push each other up.</li></ol>
@@ -707,14 +780,18 @@ function fixtureDetail(fx){
 }
 let liveList=[];
 async function loadLive(){
-  try{const js=await api('/sport/football/events/live',20000);
-    liveList=(js?.events||[]).filter(e=>LIDS.has(e.tournament?.uniqueTournament?.id)&&S.leagues.includes(e.tournament.uniqueTournament.id));
-    await Promise.all(liveList.slice(0,30).map(async e=>{const st=parseStats(await api(`/event/${e.id}/statistics`,20000).catch(()=>null));
+  try{
+    if(isEspn()){const out=[];await Promise.all(LEAGUES.filter(l=>S.leagues.includes(l.id)).map(async L=>{
+        const js=await api(`${ESPN}/${SLUG[L.id]}/scoreboard`,20000).catch(()=>null);
+        for(const e of js?.events||[]){const ev=espnEvent(e,L.id);if(ev.status.type==='inprogress')out.push(ev)}}));liveList=out}
+    else{const js=await api('/sport/football/events/live',20000);
+      liveList=(js?.events||[]).filter(e=>LIDS.has(e.tournament?.uniqueTournament?.id)&&S.leagues.includes(e.tournament.uniqueTournament.id))}
+    await Promise.all(liveList.slice(0,30).map(async e=>{const st=isEspn()?espnStats(await espnSummary(e.id,20000).catch(()=>null)):parseStats(await api(`/event/${e.id}/statistics`,20000).catch(()=>null));
       liveInfo[e.id]={...(liveInfo[e.id]||{}),ev:e,st,t:'inprogress',o:actualOutcome(e,st,liveInfo[e.id]?.ln),at:Date.now()}}));
   }catch(e){console.warn('live',e)}
   renderLive();renderLiveBadge();
 }
-function minuteOf(e){const st=e.status||{};if(st.code===31)return 'HT';
+function minuteOf(e){const st=e.status||{};if(st.clock)return st.clock;if(st.code===31)return 'HT';
   const t=e.time||{};if(t.currentPeriodStartTimestamp){let m=Math.floor((Date.now()/1000-t.currentPeriodStartTimestamp)/60)+(st.code===7?46:1);
     const cap=st.code===7?90:45;return m>cap?cap+'+':m+"'"}return st.description||'LIVE'}
 function renderLiveBadge(){const n=liveList.length;const b=$('#liveBadge');b.style.display=n?'inline-block':'none';b.textContent=n}
@@ -787,7 +864,8 @@ function renderSettings(){
     ${f('formN','Recent matches per team')}${f('days','Days ahead to scan')}
     ${f('sims','Simulations per match')}${f('refresh','Live refresh (seconds)')}
     <div><label>Player props (extra requests for lineups)</label><select data-k="players"><option value="true" ${S.players?'selected':''}>On</option><option value="false" ${!S.players?'selected':''}>Off</option></select></div>
-    ${f('apiBase','API base URL','text')}
+    <div><label>Data source</label><select data-k="source"><option value="espn" ${S.source==='espn'?'selected':''}>ESPN (works on any device)</option><option value="sofascore" ${S.source==='sofascore'?'selected':''}>SofaScore (needs node server.js on your computer)</option></select></div>
+    ${f('apiBase','SofaScore API base URL','text')}
   </div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="saveSettings()">Save</button>
   <button class="ghost" onclick="exportBets()">Export bets</button><button class="ghost" onclick="$('#imp').click()">Import bets</button>
   <input id="imp" type="file" accept=".json" style="display:none" onchange="importBets(this)">

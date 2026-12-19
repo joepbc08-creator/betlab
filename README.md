@@ -1,6 +1,10 @@
 # BetLab: football stats betting research
 
-Covers the Premier League, Championship, LaLiga, Bundesliga and Ligue 1, using live data from SofaScore.
+Covers the Premier League, Championship, LaLiga, Bundesliga and Ligue 1.
+
+**Live site:** https://joepbc08-creator.github.io/betlab/
+
+**Data source:** ESPN's public football data by default (shots on target, fouls committed and won, corners, cards, saves, player stats, live scores and DraftKings odds). It works straight from any browser, so the hosted site needs no server. SofaScore is still available under Settings → Data source, but only through `node server.js` on your own computer, because SofaScore refuses requests from other websites.
 
 ## Run it (on your own computer)
 
@@ -41,11 +45,11 @@ Markets: 1X2, double chance, BTTS, goals O/U, match and team totals for SoT / co
 
 ## The model
 
-1. **Data.** Each team's last 8 league matches (weighted toward recent games) from SofaScore: match statistics plus per-player lineup stats. Finished matches are cached in the browser.
+1. **Data.** Each team's last 8 league matches (weighted toward recent games) from ESPN (or SofaScore): match statistics plus per-player stats. Finished matches are cached in the browser.
 2. **Projection.** Expected stat = league average × (team's rate ÷ league avg) × (opponent's concession rate ÷ league avg) × home advantage. Small samples are pulled toward the league average.
 3. **Simulation.** 10,000 simulated matches each. Goals come from shots on target × conversion, so SoT, goals and saves stay consistent. A shared tempo factor drives fouls and cards, and a shared openness factor drives shots and corners. Player props come from each player's share of the team's shots and fouls.
 4. **Bet builders.** Legs are priced jointly over the same simulations, so correlation is counted. Builders use one leg per theme (goals / shots / discipline / corners) to avoid stacking duplicates, for example "A fouls won" = "B fouls committed".
-5. **Value.** Where SofaScore lists odds (1X2, BTTS, goals, corners), the model is blended with the bookmaker's margin-free price (adjustable "model trust"). A bet is flagged only when the edge is ≥ 5%.
+5. **Value.** Where the feed lists odds (ESPN: 1X2 and match goals; SofaScore: also BTTS and corners), the model is blended with the bookmaker's margin-free price (adjustable "model trust"). A bet is flagged only when the edge is ≥ 5%.
 
 ## Read this before staking real money
 
