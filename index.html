@@ -570,7 +570,7 @@ function analyse(fx){
     m.b365=b365o[id]||null;m.b365src=b365[id]?.src||null;
     m.odds=S.book==='bet365'?m.b365:Math.max(m.b365||0,ref||0)||null;
     m.book=!m.odds?null:m.odds===m.b365?'bet365':fx.bestBook?.[id]||'ESPN feed';
-    m.mp=ref?marketImplied(fx.odds,id):m.b365?marketImplied(b365o,id):null;m.h5=hit5(fx,m);
+    m.mp=ref?marketImplied(fx.odds,id):m.b365?1/m.b365:null;m.h5=hit5(fx,m); // a single bet365 quote has no other side to de-vig, so it is used as ism.h5=hit5(fx,m);
     m.p=m.mp!=null?S.trust*m.pm+(1-S.trust)*m.mp:m.pm;m.fair=1/Math.max(m.p,1e-6);
     m.edge=m.odds?m.p*m.odds-1:null;m.kelly=m.odds&&m.edge>0?S.kelly*m.edge/(m.odds-1):0;return m}).filter(Boolean);
 }

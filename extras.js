@@ -86,6 +86,7 @@ function mapLeg(leg){
     else if((m=mk.match(/^PLAYER_TO_HAVE_(\d+)_OR_MORE_SHOTS$/)))push(player('sh',+m[1]));
     else if((m=mk.match(/^PLAYER_TO_COMMIT_(\d+)_OR_MORE_FOULS$/)))push(player('fc',+m[1]));
     else if((m=mk.match(/^PLAYER_TO_(?:BE_FOULED|WIN)_(\d+)_OR_MORE_(?:TIMES|FOULS)$/)))push(player('fw',+m[1]));
+    else if((m=mk.match(/^GOALKEEPER_TO_MAKE_(\d+)_OR_MORE_SAVES$/))){const sd=sideOf(sel.replace(/goalkeeper/i,''));if(sd)ids.push(`TEAM|${sd}|saves|O|${+m[1]-0.5}`)}
     else if((m=mk.match(/^OVER\/UNDER_([\d.]+)_CARDS$/)))ids.push(`TOT|yc|${ou}|${line(sel,+m[1])}`);
     else if(/^(TO_SCORE|ANYTIME_GOALSCORER|ANYTIME_SCORER)$/.test(mk))push(player('g',1));
     else if(/^(PLAYER_TO_BE_CARDED|PLAYER_TO_BE_BOOKED|TO_BE_CARDED|TO_BE_BOOKED)$/.test(mk))push(player('yc',1));
@@ -231,41 +232,62 @@ function placeTerms(r){ // UK each-way terms
   if(n<5)return {places:1,frac:0};if(n<8)return {places:2,frac:1/4};
   if(r.handicap&&n>=16)return {places:4,frac:1/4};if(r.handicap&&n>=12)return {places:3,frac:1/4};return {places:3,frac:1/5};
 }
+// Words in Sporting Life's comment on each horse that point up or down.
+const GOOD=/\b(won|winner|winning|scored|scoring|made all|improved|improving|progressive|on the up|promise|promising|well treated|respected|solid|consistent|unexposed|placed|ran well|good run|good effort|career best|career-best|c&d|course winner|bounced back|ahead of|fair (?:effort|run)|strong|potential|plenty to like|feared|should go well|leading claims|big chance)\b/gi;
+const BAD=/\b(disappointing|disappointed|below par|below form|pulled up|well beaten|well held|needs to improve|quirks|quirky|reluctant|out of form|lesser effort|without a (?:win|victory)|struggled|weakened|tailed off|tame|lacklustre|hard to fancy|plenty to find|others preferred|looks held|soundness|fell|unseated|refused)\b/gi;
+function formPoints(x){
+  const runs=(x.recent||[]).slice(0,4);
+  if(runs.length){let s=0,w=0;runs.forEach((p,i)=>{const wt=[0.4,0.3,0.2,0.1][i];w+=wt;
+      s+=wt*(p.pos===1?1:p.pos===2?0.7:p.pos===3?0.5:p.pos===4?0.3:p.pos&&p.of&&p.pos<=p.of/2?0.15:p.pos?0:-0.25)});return s/w}
+  const f=String(x.form||'').replace(/[^0-9PFURB]/g,'').slice(-4).split('').reverse();if(!f.length)return null; // form string, latest run last
+  let s=0,w=0;f.forEach((c,i)=>{const wt=[0.4,0.3,0.2,0.1][i];w+=wt;s+=wt*(c==='1'?1:c==='2'?0.7:c==='3'?0.5:c==='4'?0.3:/[PFURB]/.test(c)?-0.25:0)});return s/w;
+}
+/* Ranking is driven by form and by what people say about the horse (tipsters, the Sporting Life verdict and comment, star rating,
+   hot jockey or trainer, market support). The bookmaker price only counts for 30%, so the favourite is not automatically on top. */
 function analyseRacing(){
   if(!feed.racing)return;const backers=racingBackers();
   for(const r of feed.racing.races){
     const run=r.rides.filter(x=>x.status!=='NONRUNNER'&&x.horse);
     const terms=placeTerms(r);r.terms=terms;
     let tot=0;for(const x of run){x.dec=fracDec(x.odds);x.open=fracDec(x.hist?.[0])||x.dec;if(x.dec)tot+=1/x.dec}
-    const top=(r.verdictTop||[]).map(normHorse);
+    const top=(r.verdictTop||[]).map(normHorse),verdict=norm(r.verdict||'');
     for(const x of run){
-      const why=[];let f=0;const q=x.dec?(1/x.dec)/tot:1/run.length;
-      if(x.dec&&x.open&&x.open>x.dec*1.15){f+=0.12;why.push(`Backed: ${x.hist?.[0]} → ${x.odds}`)}
-      else if(x.dec&&x.open&&x.dec>x.open*1.25){f-=0.10;why.push(`Drifting: ${x.hist?.[0]} → ${x.odds}`)}
-      const rec=(x.recent||[]).slice(0,3).filter(p=>p.pos);
-      if(rec.length){const sc=rec.reduce((s,p)=>s+(p.pos===1?1:p.pos<=3?0.6:p.pos<=5?0.25:0),0)/rec.length;f+=0.3*(sc-0.35);
-        if(sc>=0.6)why.push(`Strong form: ${rec.map(p=>p.pos+'/'+p.of).join(', ')}`)}
-      if(x.stars!=null){f+=0.05*(x.stars-3);if(x.stars>=4)why.push(`${x.stars}★ rating`)}
-      const ti=top.indexOf(normHorse(x.horse));if(ti>=0){f+=[0.15,0.07,0.04][ti]||0;why.push(`Sporting Life verdict #${ti+1}`)}
-      const b=backers.get(normHorse(x.horse));if(b){f+=0.12*Math.min(2,b.length);why.push('Tipped by '+[...new Set(b)].join(', '))}
-      if(x.lastRan!=null&&x.lastRan>150){f-=0.05;why.push(`Off ${x.lastRan} days`)}
-      if(x.life&&x.life.runs>=3&&x.life.wins/x.life.runs>=0.3)why.push(`Won ${x.life.wins} of ${x.life.runs}`);
-      x.q=q;x.f=f;x.why=why;
+      const why=[],con=[];let s=0;x.q=x.dec&&tot?(1/x.dec)/tot:1/run.length;
+      const fp=formPoints(x);
+      if(fp!=null){s+=1.6*(fp-0.3);const rec=(x.recent||[]).slice(0,3).filter(p=>p.pos);
+        if(fp>=0.55)why.push(`Good form${rec.length?': '+rec.map(p=>p.pos+'/'+p.of).join(', '):' ('+x.form+')'}`);else if(fp<0.1)con.push('Poor recent form')}
+      const b=backers.get(normHorse(x.horse));if(b){const srcs=[...new Set(b.map(v=>v.split(' (')[0]))];s+=0.5*Math.min(2,srcs.length);
+        why.push('Tipped by '+srcs.map(n=>{const k=b.filter(v=>v.startsWith(n)).length;return k>1?`${n} (in ${k} of their bets)`:n}).join(', '))}
+      const ti=top.indexOf(normHorse(x.horse));
+      if(ti>=0){s+=[0.8,0.45,0.3][ti]||0;why.push(`Sporting Life verdict pick #${ti+1}`)}
+      else if(verdict.includes(normHorse(x.horse))){s+=0.15;why.push('Mentioned in the Sporting Life verdict')}
+      const c=String(x.comment||''),g=(c.match(GOOD)||[]).length,bd=(c.match(BAD)||[]).length;
+      if(c){s+=Math.max(-0.6,Math.min(0.6,0.15*g-0.2*bd));if(g>=2&&g>bd)why.push('Positive Sporting Life comment');else if(bd>g)con.push('Negative Sporting Life comment')}
+      if(x.stars!=null){s+=0.2*(x.stars-3);if(x.stars>=4)why.push(`${x.stars}★ rating`)}
+      if(x.insights?.includes('HOT_JOCKEY')){s+=0.15;why.push('Jockey in form')}
+      if(x.insights?.includes('HOT_TRAINER')){s+=0.15;why.push('Trainer in form')}
+      if(x.insights?.some(i=>/FIRST_TIME/.test(i)))s+=0.05;
+      if(x.dec&&x.open&&x.open>x.dec*1.15){s+=0.25;why.push(`Backed: ${x.hist?.[0]} → ${x.odds}`)}
+      else if(x.dec&&x.open&&x.dec>x.open*1.25){s-=0.2;con.push(`Drifting: ${x.hist?.[0]} → ${x.odds}`)}
+      if(x.life&&x.life.runs>=4&&x.life.wins/x.life.runs>=0.25){s+=0.15;why.push(`Won ${x.life.wins} of ${x.life.runs}`)}
+      if(x.lastRan!=null&&x.lastRan>150){s-=0.2;con.push(`Off ${x.lastRan} days`)}
+      x.score=s;x.why=why;x.con=con;x.signals=why.length;
     }
-    let s=0;for(const x of run){x.p=x.q*Math.exp(x.f);s+=x.p}for(const x of run)x.p/=s;
-    // place chances: sample finishing orders in proportion to win chances
+    let tv=0;for(const x of run){x.v=Math.exp(1.3*x.score);tv+=x.v}
+    for(const x of run){x.pView=x.v/tv;x.p=0.3*x.q+0.7*x.pView}
+    // top-N chances: sample finishing orders in proportion to win chances
     const N=4000,pl=new Map(run.map(x=>[x,0]));
     for(let i=0;i<N;i++){let pool=run.slice(),w=pool.map(x=>x.p),tw=w.reduce((a,b)=>a+b,0);
-      for(let k=0;k<terms.places&&pool.length;k++){let u=Math.random()*tw,j=0;while(j<pool.length-1&&(u-=w[j])>0)j++;
-        pl.set(pool[j],pl.get(pool[j])+1);tw-=w[j];pool.splice(j,1);w.splice(j,1)}}
-    for(const x of run){x.pp=pl.get(x)/N;x.value=x.dec?x.p*x.dec-1:null;
-      x.ewValue=x.dec&&terms.frac?((x.p*x.dec+x.pp*(1+(x.dec-1)*terms.frac))/2)-1:null;
-      const signals=x.why.filter(w=>!/^Drifting|^Off/.test(w)).length;
-      // edge = how much more likely BetLab rates the horse than the market does (bookmaker margin removed)
-      x.edge=x.p/x.q-1;
-      x.rating=x.edge>=0.25&&signals>=2?'A':x.edge>=0.10&&signals>=1?'B':signals>=1&&x.edge>0?'C':null;
-      x.ew=x.dec>=6&&terms.places>=2&&x.pp>=0.3&&x.edge>0}
+      for(let k=0;k<Math.max(terms.places,3)&&pool.length;k++){let u=Math.random()*tw,j=0;while(j<pool.length-1&&(u-=w[j])>0)j++;
+        if(k<terms.places)pl.set(pool[j],pl.get(pool[j])+1);tw-=w[j];pool.splice(j,1);w.splice(j,1)}}
     r.order=run.slice().sort((a,b)=>b.p-a.p);
+    r.order.forEach((x,k)=>{x.rank=k+1;x.pp=pl.get(x)/N;x.value=x.dec?x.p*x.dec-1:null;
+      x.placeDec=x.dec&&terms.frac?1+(x.dec-1)*terms.frac:null; // price of a top-N finish at each-way terms
+      x.placeValue=x.placeDec?x.pp*x.placeDec-1:null;
+      x.edge=x.p/x.q-1;
+      x.rating=x.rank<=2&&x.edge>=0.15&&x.signals>=2?'A':x.rank<=3&&x.edge>=0.05&&x.signals>=1?'B':x.rank<=5&&x.signals>=1&&x.edge>0?'C':null;
+      x.ew=x.dec>=6&&terms.places>=2&&x.pp>=0.3&&x.edge>0&&x.signals>=1;
+      x.top=terms.places>=2&&x.placeDec&&x.pp>=0.45&&x.placeValue>=0.05&&x.signals>=2});
     r.done=r.rides.some(x=>x.pos);
   }
 }
@@ -278,30 +300,31 @@ function renderRacing(){
   el.innerHTML=`<div class="chips" style="margin-bottom:12px">${[['upcoming','Upcoming'],['all','All today'],['results','Results']].map(([k,n])=>`<span class="chip ${raceFilter===k?'on':''}" onclick="raceFilter='${k}';renderRacing()">${n}</span>`).join('')}
     <span class="grow"></span><span class="chip ${sortF==='time'?'on':''}" onclick="setSort('time')">⏱ Off time first</span><span class="chip ${sortF==='value'?'on':''}" onclick="setSort('value')">Best value first</span><span class="small muted">Racecards updated ${new Date(feed.racing.updated).toLocaleTimeString()}</span></div>
     ${races.length?races.map(raceHTML).join(''):'<div class="card muted">No races here right now. UK and Irish cards appear each morning.</div>'}
-    <div class="card small muted">How ratings work: each horse starts from its bookmaker price with the bookmaker's margin removed. BetLab then adjusts it for market moves (backed or drifting), recent finishing positions, the star rating, the Sporting Life verdict and tipster picks. <b>Edge</b> is how much more likely BetLab rates the horse than the market does. <b>A</b> = edge of 25%+ with at least two supporting signals, <b>B</b> = 10%+ with support, <b>C</b> = supported with a small edge. Each-way picks are 5/1 or bigger with a 30%+ chance of placing and a positive edge. Racing prices include a big margin, so take the best price you can find, or Betfair Exchange.</div>`;
+    <div class="card small muted">How BetLab ranks horses: mostly on recent form and what people are saying: tipsters (freesupertips, Andy's Bet Club), the Sporting Life verdict and its comment on each horse, the star rating, a jockey or trainer in form, and market support. The bookmaker price counts for only 30%, so the favourite is not automatically first. <b>Win</b> and <b>Top N</b> are BetLab's chances. The top-N price is what the place part of an each-way bet pays at these terms. <b>A</b> = BetLab's 1st or 2nd pick with at least two good signs and rated well above its price. <b>B</b> = top 3 with support. <b>C</b> = top 5 with support. <b>TOP N</b> = a good top-N finish bet at that price.</div>`;
 }
 function raceHTML(r){
-  const ri=feed.racing.races.indexOf(r);
-  const rows=r.order.map((x,k)=>`<tr${r.done&&x.pos===1?' style="background:#123d26"':''}><td class="n">${r.done?(x.pos||'-'):k+1}</td>
-    <td><b>${esc(x.horse)}</b>${x.rating?` <span class="tag">${x.rating}</span>`:''}${x.ew?' <span class="tag">E/W</span>':''}<div class="muted small">${esc(x.jockey||'')} · ${esc(x.trainer||'')}${x.form?' · form '+esc(x.form):''}</div>
-      ${x.why.length?`<div class="small" style="color:#9cc9ff">${esc(x.why.join(' · '))}</div>`:''}</td>
-    <td class="n"><b>${esc(x.odds||'-')}</b>${x.open&&x.dec&&x.open>x.dec*1.15?' <span class="pos">▼</span>':x.open&&x.dec&&x.dec>x.open*1.25?' <span class="neg">▲</span>':''}</td>
-    <td class="n">${pct(x.p)}</td><td class="n hm">${pct(x.pp)}</td><td class="n ${x.edge>0?'pos':'neg'} hm">${(x.edge>0?'+':'')+(x.edge*100).toFixed(0)}%</td>
-    <td>${!r.done?`<button class="sm" onclick="trackHorse(${ri},'${esc(x.horse).replace(/'/g,'')}',false)">Win</button>${r.terms.places>=2?` <button class="sm ghost" onclick="trackHorse(${ri},'${esc(x.horse).replace(/'/g,'')}',true)">E/W</button>`:''}`:''}</td></tr>`).join('');
+  const ri=feed.racing.races.indexOf(r),N=r.terms.places,hq=h=>esc(h).replace(/'/g,'');
+  const rows=r.order.map(x=>`<tr${r.done&&x.pos===1?' style="background:#123d26"':''}><td class="n">${r.done?`${x.pos||'-'}<div class="muted small">BL #${x.rank}</div>`:x.rank}</td>
+    <td><b>${esc(x.horse)}</b>${x.rating?` <span class="tag">${x.rating}</span>`:''}${x.top?` <span class="tag">TOP ${N}</span>`:''}${x.ew?' <span class="tag">E/W</span>':''}<div class="muted small">${esc(x.jockey||'')} · ${esc(x.trainer||'')}${x.form?' · form '+esc(x.form):''}</div>
+      ${x.why.length?`<div class="small" style="color:#9cc9ff">${esc(x.why.join(' · '))}</div>`:''}${x.con?.length?`<div class="small neg">${esc(x.con.join(' · '))}</div>`:''}</td>
+    <td class="n"><b>${esc(x.odds||'-')}</b>${x.open&&x.dec&&x.open>x.dec*1.15?' <span class="pos">▼</span>':x.open&&x.dec&&x.dec>x.open*1.25?' <span class="neg">▲</span>':''}${x.placeDec&&N>=2?`<div class="muted small">top ${N}: ${x.placeDec.toFixed(2)}</div>`:''}</td>
+    <td class="n">${pct(x.p)}</td><td class="n">${N>=2?pct(x.pp):'-'}</td>
+    <td>${!r.done?`<button class="sm" onclick="trackHorse(${ri},'${hq(x.horse)}',false)">Win</button>${N>=2?` <button class="sm ghost" onclick="trackHorse(${ri},'${hq(x.horse)}','place')">Top ${N}</button> <button class="sm ghost" onclick="trackHorse(${ri},'${hq(x.horse)}',true)">E/W</button>`:''}`:''}</td></tr>`).join('');
   const t3=r.order.slice(0,3).map(x=>esc(x.horse)).join(' → ');
   return `<div class="card"><div class="fx" style="cursor:default"><span class="pill p-${r.done?'won':'pending'}">${esc(r.time)}</span><span class="t">${esc(r.course)}: ${esc(r.name)}</span>
-    <span class="small muted">${esc(r.distance)} · ${esc(r.going||'')} · ${r.order.length} runners · ${r.terms.places} place${r.terms.places>1?'s':''}${r.terms.frac?' at 1/'+Math.round(1/r.terms.frac):''}</span></div>
-    <div class="small" style="margin:6px 0">${r.done?'Result: ':'Predicted top 3: '}<b>${r.done?r.rides.filter(x=>x.pos&&x.pos<=3).sort((a,b)=>a.pos-b.pos).map(x=>esc(x.horse)).join(' → '):t3}</b></div>
-    <div class="scroll"><table><tr><th class="n">${r.done?'Pos':'#'}</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n hm">Place</th><th class="n hm">Edge</th><th></th></tr>${rows}</table></div>
+    <span class="small muted">${esc(r.distance)} · ${esc(r.going||'')} · ${r.order.length} runners · ${N} place${N>1?'s':''}${r.terms.frac?' at 1/'+Math.round(1/r.terms.frac):''}</span></div>
+    <div class="small" style="margin:6px 0">${r.done?`Result: <b>${r.rides.filter(x=>x.pos&&x.pos<=3).sort((a,b)=>a.pos-b.pos).map(x=>esc(x.horse)).join(' → ')}</b> · BetLab's predicted top 3 was ${t3}`:`BetLab's predicted top 3: <b>${t3}</b>`}</div>
+    <div class="scroll"><table><tr><th class="n">${r.done?'Pos':'BetLab #'}</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n">Top ${N>=2?N:3}</th><th></th></tr>${rows}</table></div>
     ${r.verdict?`<div class="small muted" style="margin-top:6px"><b>Sporting Life verdict:</b> ${esc(r.verdict)}</div>`:''}
     <div class="small" style="margin-top:4px"><a href="${esc(r.url)}" target="_blank" rel="noopener">Full racecard ↗</a></div></div>`;
 }
-function trackHorse(ri,horse,ew){
+function trackHorse(ri,horse,mode){
   const r=feed.racing.races[ri];const x=r.rides.find(y=>y.horse.replace(/'/g,'')===horse);if(!x)return;
-  const o=+prompt(`Odds for ${x.horse}${ew?' (each way)':''}?`,x.dec?x.dec.toFixed(2):'');if(!o)return;
+  const ew=mode===true,place=mode==='place',N=r.terms.places;
+  const o=+prompt(`Odds for ${x.horse}${ew?' (each way)':place?` to finish top ${N}`:''}?`,place?(x.placeDec||x.dec||0).toFixed(2):x.dec?x.dec.toFixed(2):'');if(!o)return;
   const st=+prompt(ew?'Stake per part (an each-way bet costs twice this)':'Stake',S.unit);if(!st)return;
-  addBet({legs:[{kind:'race',raceId:r.id,horse:x.horse,ewPlaces:ew?r.terms.places:null,label:`${x.horse}${ew?' each way':' to win'}`,match:`${r.time} ${r.course}`,ts:Date.parse(r.start)/1000}],
-    odds:o,stake:st,ew:ew?{places:r.terms.places,frac:r.terms.frac}:null,modelP:ew?null:x.p,kind:ew?'each way':'single',source:'mine'});
+  addBet({legs:[{kind:'race',raceId:r.id,horse:x.horse,ewPlaces:ew?N:null,placeOnly:place?N:null,label:`${x.horse}${ew?' each way':place?` top ${N} finish`:' to win'}`,match:`${r.time} ${r.course}`,ts:Date.parse(r.start)/1000}],
+    odds:o,stake:st,ew:ew?{places:N,frac:r.terms.frac}:null,modelP:ew?null:place?x.pp:x.p,kind:ew?'each way':'single',source:'mine'});
   toast('Horse bet tracked. It settles when the result comes in.');
 }
 // called by the main script's settlement code
@@ -309,6 +332,7 @@ function raceLegState(l){
   const r=feed.racing?.races.find(x=>x.id===l.raceId);if(!r)return 'pending';
   const x=r.rides.find(y=>normHorse(y.horse)===normHorse(l.horse));if(!x)return 'pending';
   if(x.status==='NONRUNNER')return 'void';if(!r.done)return 'pending';
+  if(l.placeOnly)return x.pos&&x.pos<=l.placeOnly?'won':'lost';
   if(x.pos===1)return 'won';if(l.ewPlaces&&x.pos&&x.pos<=l.ewPlaces)return 'placed';return 'lost';
 }
 
@@ -401,7 +425,7 @@ async function renderRecord(){
   if(todays.some(p=>!['won','lost','void'].includes(p.status)))recLiveStates(todays.filter(p=>!['won','lost','void'].includes(p.status))).then(()=>{if($('#s-record').classList.contains('on'))paint()});
   const st=p=>['won','lost','void'].includes(p.status)?p.status:recLive[p.id]&&recLive[p.id]!=='pending'?recLive[p.id]:'pending';
   const row=p=>`<tr><td class="small muted">${new Date(p.ts*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}</td>
-    <td>${p.sport==='racing'?'🐎 ':'⚽ '}<b>${esc(p.bet)}</b><div class="small muted">${esc(p.match)}${p.league&&p.sport==='football'?' · '+esc(p.league):''}${p.result?' · result '+esc(p.result):''}</div>
+    <td>${p.sport==='racing'?'🐎 ':'⚽ '}<b>${esc(p.bet)}</b><div class="small muted">${esc(p.match)}${p.league&&p.sport==='football'?' · '+esc(p.league):''}${p.result?' · result '+esc(p.result):''}${p.pickedAt?' · picked '+new Date(p.pickedAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):''}</div>
       ${p.why?.length?`<div class="small" style="color:#9cc9ff">${esc(p.why.join(' · '))}</div>`:''}</td>
     <td class="n"><b>${odd(p.odds)}</b><div class="small muted">${esc(p.book||'')}</div></td><td class="n">${money(p.stake||5)}</td>
     <td>${pillOf(st(p))}</td><td class="n ${p.pl>0?'pos':p.pl<0?'neg':''}">${p.pl!=null?(p.pl>0?'+':'')+money(p.pl):p.status==='pending'?'<span class="muted small">returns '+money((p.stake||5)*p.odds)+'</span>':''}</td>
@@ -449,7 +473,7 @@ async function renderDaily(){
   const vp=valuePicks().slice(0,6);
   const blds=fixtures.filter(f=>f.builders?.length&&dayOK(f.ts)&&f.ts>Date.now()/1000-3*3600).map(fx=>({fx,b:fx.builders[0],i:0})).sort((a,b)=>b.b.lift-a.b.lift).slice(0,6).sort(byTime(x=>x.fx.ts,x=>x.b.lift));
   const rts=r=>Date.parse(r.start)/1000;
-  const horses=(feed.racing?.races||[]).filter(r=>!r.done&&Date.parse(r.start)>Date.now()&&dayOK(rts(r))).flatMap(r=>r.order.filter(x=>x.rating==='A'||x.rating==='B'||x.ew).map(x=>({r,x})))
+  const horses=(feed.racing?.races||[]).filter(r=>!r.done&&Date.parse(r.start)>Date.now()&&dayOK(rts(r))).flatMap(r=>r.order.filter(x=>x.rating==='A'||x.rating==='B'||x.ew||x.top).map(x=>({r,x})))
     .sort((a,b)=>(a.x.rating||'Z').localeCompare(b.x.rating||'Z')||b.x.edge-a.x.edge).slice(0,10).sort(byTime(x=>rts(x.r),x=>x.x.edge));
   const top=[...vp.slice(0,3).map(v=>({ts:v.fx.ts,kind:'Model value',p:v.m.p,title:v.m.label,sub:`${v.fx.home} v ${v.fx.away} · ${fmtTime(v.fx.ts)}`,odds:v.m.odds,book:v.m.book,why:`Model ${pct(v.m.p)} vs bookmaker ${pct(1/v.m.odds)} (+${(v.m.edge*100).toFixed(0)}% value)`})),
     ...shown.map(x=>x.t).filter(t=>t.full&&t.edge>0).sort((a,b)=>b.edge-a.edge).slice(0,3).map(t=>({ts:tts(t),kind:t.src,p:t.p,title:t.title,sub:t.legs.map(l=>l.selection).join(' + '),odds:t.odds,book:t.bookie,why:`Tipster pick the model agrees with (+${(t.edge*100).toFixed(0)}% value)`})),
@@ -467,9 +491,9 @@ async function renderDaily(){
     ${hidden?`<div class="small muted">${hidden} almost-impossible longshot${hidden>1?'s':''} hidden (no model value and no extra backing). <a href="#" onclick="dailyShowLong=!dailyShowLong;renderDaily();return false">${dailyShowLong?'Hide':'Show'} them</a></div>`:''}</div>
   <div class="card"><h3>🧱 Best bet builders from the model</h3>${blds.length?blds.map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">Scan fixtures to build these.</div>'}</div>
   <div class="card"><h3>🐎 Racing picks</h3>${horses.length?`<table><tr><th>Race</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n hm">Place</th><th></th></tr>${horses.map(({r,x})=>`<tr><td class="small">${esc(r.time)} ${esc(r.course)}</td>
-      <td><b>${esc(x.horse)}</b> ${x.rating?`<span class="tag">${x.rating}</span>`:''}${x.ew?'<span class="tag">E/W</span>':''}<div class="small muted">${esc(x.why.join(' · '))}</div></td>
+      <td><b>${esc(x.horse)}</b> <span class="muted small">BetLab #${x.rank}</span> ${x.rating?`<span class="tag">${x.rating}</span>`:''}${x.top?`<span class="tag">TOP ${r.terms.places}</span>`:''}${x.ew?'<span class="tag">E/W</span>':''}<div class="small muted">${esc(x.why.join(' · '))}</div></td>
       <td class="n"><b>${esc(x.odds)}</b></td><td class="n">${diffPill(x.p)} ${pct(x.p)}</td><td class="n hm">${pct(x.pp)}</td>
-      <td><button class="sm" onclick="trackHorse(${feed.racing.races.indexOf(r)},'${esc(x.horse).replace(/'/g,'')}',${x.ew})">Track</button></td></tr>`).join('')}</table>`
+      <td><button class="sm" onclick="trackHorse(${feed.racing.races.indexOf(r)},'${esc(x.horse).replace(/'/g,'')}',${x.ew?'true':x.top&&x.rating!=='A'?"'place'":'false'})">Track</button></td></tr>`).join('')}</table>`
       :'<div class="muted">No rated runners yet. UK and Irish cards appear each morning.</div>'}</div>`;
 }
 window.onTab=t=>{if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};

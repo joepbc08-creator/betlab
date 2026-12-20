@@ -124,6 +124,25 @@ async function andysbetclub() {
   return tips.filter(t => t.sport === 'football' || t.sport === 'racing');
 }
 
+/* ---------------- Andy's Bet Club match pages (one page per fixture, priced single tips) ---------------- */
+async function abcMatchTips() {
+  const links = new Set();
+  for (const p of ['football-fixtures/', 'tips/football/']) {
+    try { for (const m of (await get('https://andysbetclub.co.uk/' + p)).matchAll(/\/football-fixtures\/[a-z0-9-]+-v-[a-z0-9-]+-\d{8}\//g)) links.add(m[0]); } catch (e) { }
+  }
+  const pages = await pool([...links].slice(0, 60), 4, async l => {
+    const d = nuxtPayload(await get('https://andysbetclub.co.uk' + l + 'tips/'))?.data || {};
+    const k = Object.keys(d).find(k => k.startsWith('page-match-centre-tips')); const list = d[k]?.tips || [];
+    return list.flatMap(t => (t.tips?.length ? t.tips : [t]).map(x => ({ t, x }))).filter(({ x }) => Number(x.odds?.decimal) > 1).map(({ t, x }) => ({
+      src: "Andy's Bet Club", id: 'abcm' + (x.id || t.id), title: text(x.title || t.title), kind: 'Match tip', sport: 'football', start: iso(x.event_start_time), odds: Number(x.odds.decimal),
+      bookie: t.bookmaker?.name || 'bet365', url: 'https://andysbetclub.co.uk' + l + 'tips/',
+      legs: [{ event: text(x.event_name), start: iso(x.event_start_time), market: x.market_type || '', marketName: text(x.market_name), selection: text(x.selection_name), title: text(x.title),
+        odds: Number(x.odds.decimal), reason: excerpt(x.research), home: x.extra?.home_team_name || null, away: x.extra?.away_team_name || null, competition: x.extra?.competition_name || null, player: x.extra?.related_player_name || null }],
+    }));
+  });
+  return pages.filter(Array.isArray).flat();
+}
+
 /* ---------------- Sporting Life racecards ---------------- */
 const UKIRE = new Set(['ENG', 'SCO', 'WAL', 'IRE', 'EIRE', 'IRL', 'GB', 'NI', 'UK']);
 async function sportingLife() {
@@ -185,9 +204,12 @@ async function run(name, fn) {
   catch (e) { sources[name] = { ok: false, error: String(e.message || e) }; return []; }
 }
 
-const [fst, fstp, abc, races, sofa] = await Promise.all([run('freesupertips', freesupertips), run('fst_previews', fstPredictions), run('andysbetclub', andysbetclub), run('sportinglife', sportingLife), sofascoreProbe()]);
+const [fst, fstp, abc, abcm, races, sofa] = await Promise.all([run('freesupertips', freesupertips), run('fst_previews', fstPredictions), run('andysbetclub', andysbetclub), run('abc_match_pages', abcMatchTips), run('sportinglife', sportingLife), sofascoreProbe()]);
+// match-page tips repeat many hub tips: keep one copy, so one tipster isn't counted twice
+const legKey = l => `${String(l.event).toLowerCase()}|${String(l.selection).toLowerCase()}|${l.market || l.marketName}`;
+const abcSeen = new Set(abc.flatMap(t => t.legs.map(legKey)));
 fs.mkdirSync(OUT, { recursive: true });
 const updated = new Date().toISOString();
-fs.writeFileSync(path.join(OUT, 'tips.json'), JSON.stringify({ updated, sources, sofascore: sofa, tips: [...fst, ...fstp, ...abc] }));
+fs.writeFileSync(path.join(OUT, 'tips.json'), JSON.stringify({ updated, sources, sofascore: sofa, tips: [...fst, ...fstp, ...abc, ...abcm.filter(t => !abcSeen.has(legKey(t.legs[0])))] }));
 fs.writeFileSync(path.join(OUT, 'racing.json'), JSON.stringify({ updated, races }));
 console.log(JSON.stringify({ updated, sources, sofascore: sofa }, null, 1));
