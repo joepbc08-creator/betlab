@@ -114,6 +114,7 @@ svg text{fill:var(--mut);font-size:10px}
   <div class="tab on" data-t="picks">Top picks</div>
   <div class="tab" data-t="daily">Daily picks</div>
   <div class="tab" data-t="record">BetLab's bets</div>
+  <div class="tab" data-t="big">Big builders</div>
   <div class="tab" data-t="racing">Racing</div>
   <div class="tab" data-t="fixtures">Fixtures &amp; research</div>
   <div class="tab" data-t="live">Live <span class="badge" id="liveBadge" style="display:none">0</span></div>
@@ -126,6 +127,7 @@ svg text{fill:var(--mut);font-size:10px}
   <section id="s-picks" class="on"></section>
   <section id="s-daily"></section>
   <section id="s-record"></section>
+  <section id="s-big"></section>
   <section id="s-racing"></section>
   <section id="s-fixtures"></section>
   <section id="s-live"></section>
@@ -449,7 +451,7 @@ function generateMarketIds(fx){
   for(const sd of ['h','a']){const o=sd==='h'?'a':'h';
     const te={sot:P[sd].sot,shots:P[sd].shots,corners:P[sd].corners,fouls:P[sd].fouls,fw:P[o].fouls,yc:P[sd].yc,saves:P[o].sot*(1-P[o].conv),g:P[sd].gExp};
     for(const s in te){const m=Math.floor(te[s]);for(let l=Math.max(0,m-3)+0.5;l<=m+2;l++)ids.push(`TEAM|${sd}|${s}|O|${l}`,`TEAM|${sd}|${s}|U|${l}`)}}
-  for(const s of ['sot','corners','fouls','yc'])for(const sd of ['h','x','a'])ids.push(`MOST|${s}|${sd}`);
+  for(const s of ['sot','shots','corners','fouls','yc'])for(const sd of ['h','x','a'])ids.push(`MOST|${s}|${sd}`);
   fx.shares={};
   for(const sd of ['h','a']){const prof=sd==='h'?fx.hp:fx.ap;
     for(const pl of prof.players||[]){
@@ -615,6 +617,75 @@ function jointProb(fx,ids){
   if(!fx.sims)return null;const ms=ids.map(id=>mkt(id,fx));let s=0;const n=fx.sims.length;
   const arrs=ms.map(m=>legSimArray(fx,m));for(let i=0;i<n;i++){let v=1;for(const a of arrs)v*=a[i];s+=v}return s/n;
 }
+
+/* ============================== BIG BUILDERS (bet365 "Sub On, Play On" style) ==============================
+   Many legs on one match. Every leg must have landed in 4+ of the last 5 (each team involved, or the player's last 5
+   appearances) AND be likely in this match against this opponent. Legs are added one at a time, each time taking the
+   leg that keeps the builder's simulated chance highest, so legs that tend to land together are preferred. */
+const l5rate=h=>!h?null:h.p?(h.p[1]>=4?h.p[0]/h.p[1]:null):(['h','a'].filter(k=>h[k]).every(k=>h[k][1]>=4)?h.min:null);
+function bigBuilder(fx,nLegs){
+  fx._big=fx._big||{};if(fx._big[nLegs])return fx._big[nLegs];
+  // legs bet365 offers in its builder that still add price: no near-certain 0.5 lines, no keeper-save team lines
+  const cands=fx.markets.filter(m=>{const r=l5rate(m.h5);return r!=null&&r>=0.8&&m.pm>=0.55&&m.pm<=0.9&&!/^(CS|HCP|DNB|DC)/.test(m.id)&&!/^MOST\|[^|]+\|x/.test(m.id)
+    &&!/\|[OU]\|0\.5$/.test(m.id)&&!/^(TOT|TEAM)\|(.\|)?saves/.test(m.id)&&!/^TEAM\|.\|saves/.test(m.id)});
+  const isLine=m=>/^(TOT|TEAM)\|/.test(m.id);
+  // per family keep the line with the best mix of chance and price (not just the safest)
+  const byFam={};for(const m of cands){const k=m.fam;const sc=m.pm*(1-0.5*m.pm);if(!byFam[k]||sc>byFam[k].sc)byFam[k]={m,sc}}
+  const pool=Object.values(byFam).map(x=>x.m);const N=Math.min(6000,fx.sims.length);
+  const arr=new Map(pool.map(m=>[m.id,legSimArray({...fx,sims:fx.sims.slice(0,N)},m)]));
+  let cur=new Float32Array(N).fill(1),legs=[];
+  for(let k=0;k<nLegs;k++){let best=null;
+    for(const m of pool){if(legs.some(l=>l.fam===m.fam||(l.player&&m.player&&l.pid===m.pid)))continue;
+      if(m.player&&legs.filter(l=>l.player).length>=Math.ceil(nLegs*0.6))continue; // keep a mix of team and player legs
+      if(isLine(m)&&legs.filter(isLine).length>=3)continue; // at most 3 over/under lines
+      const a=arr.get(m.id);let s=0;for(let i=0;i<N;i++)s+=cur[i]*a[i];const j=s/N;
+      const sc=j*(1+0.15*l5rate(m.h5))*Math.pow(1/m.pm,0.6); // reward legs that add price, not just safe ones
+      if(!best||sc>best.sc)best={m,sc,j}}
+    if(!best)break;legs.push(best.m);const a=arr.get(best.m.id);for(let i=0;i<N;i++)cur[i]*=a[i]}
+  let s=0;for(let i=0;i<N;i++)s+=cur[i];const joint=s/N;
+  const sep=legs.reduce((p,m)=>p*(m.b365||(1/m.pm)*0.95),1); // what the legs would pay as separate bets
+  return fx._big[nLegs]={legs,joint,sep};
+}
+// Fixture difficulty: how much of this stat the match is projected to produce, compared with the team's usual amount.
+let _noteFx=null;
+function legNote(m,fx){fx=fx||_noteFx;if(!fx?.P)return'';const P=fx.P,p=m.id.split('|');
+  const ST={sot:'sot',sh:'shots',shots:'shots',g:'g',fc:'fouls',fouls:'fouls',yc:'yc',corners:'corners',fw:'fw'};
+  const projOf=(sd,s)=>s==='fw'?P[sd==='h'?'a':'h'].fouls:s==='g'?P[sd].gExp:P[sd][s];
+  const usualOf=(sd,s)=>{const pr=sd==='h'?fx.hp:fx.ap;return s==='fw'?pr.a.fouls:pr.f[s]};
+  let sd,s,dir=1;
+  if(p[0]==='PL'){sd=p[4];s=ST[p[2]]}
+  else if(p[0]==='TEAM'){sd=p[1];s=ST[p[2]];if(p[3]==='U')dir=-1}
+  else if(p[0]==='TOT'){s=ST[p[1]];if(!s)return'';const pr=projOf('h',s)+projOf('a',s),us=(usualOf('h',s)+(s==='fw'?fx.hp.f.fouls:fx.hp.a[s])+usualOf('a',s)+(s==='fw'?fx.ap.f.fouls:fx.ap.a[s]))/2;
+    if(!us)return'';const r=(pr/us-1)*(p[2]==='U'?-1:1);return r>=0.08?'<span class="pos">match set up for it</span>':r<=-0.08?'<span class="neg">match less suited</span>':'<span class="muted">normal</span>'}
+  else return'';
+  if(!s)return'';const pr=projOf(sd,s),us=usualOf(sd,s);if(!us)return'';
+  const r=(pr/us-1)*dir,team=sd==='h'?fx.home:fx.away,ch=Math.round((pr/us-1)*100),nm={sot:'shots on target',shots:'shots',g:'goals',fouls:'fouls',fw:'fouls won',yc:'cards',corners:'corners'}[s];
+  const txt=`${esc(team)} ${nm} ${ch>0?'+':''}${ch}% vs usual`;
+  return r>=0.08?`<span class="pos">easier: ${txt}</span>`:r<=-0.08?`<span class="neg">tougher: ${txt}</span>`:'<span class="muted">normal for this opponent</span>';
+}
+let bigN=10,bigLeague=17;
+function renderBigBuilders(){
+  const el=$('#s-big');
+  if(!fixtures.length){el.innerHTML=`<div class="card">Scan fixtures first (button at the top). Big builders are built from each match's simulations.</div>`;return}
+  const list=fixtures.filter(f=>f.markets&&dayOK(f.ts)&&f.ts>Date.now()/1000-60&&(!bigLeague||f.lid===bigLeague)).sort((a,b)=>a.ts-b.ts);
+  el.innerHTML=`${filterBar()}
+  <div class="chips" style="margin-bottom:12px">${[[17,'Premier League'],[0,'All leagues']].map(([k,n])=>`<span class="chip ${bigLeague===k?'on':''}" onclick="bigLeague=${k};renderBigBuilders()">${n}</span>`).join('')}
+    <span class="grow"></span><span class="small muted">Legs:</span>${[6,8,10,12].map(n=>`<span class="chip ${bigN===n?'on':''}" onclick="bigN=${n};renderBigBuilders()">${n}</span>`).join('')}</div>
+  ${list.length?list.map(fx=>{const b=bigBuilder(fx,bigN);if(b.legs.length<3)return `<div class="card"><b>${esc(fx.home)} v ${esc(fx.away)}</b> <span class="muted small">${fmtTime(fx.ts)}</span><div class="muted small">Not enough legs landed 4+ of the last 5 here.</div></div>`;
+    return `<div class="card"><div class="fx" style="cursor:default"><span class="muted small" style="width:120px">${fmtTime(fx.ts)}</span><span class="t">${esc(fx.home)} v ${esc(fx.away)}</span>
+      ${fx.xi?'<span class="tag">XI CONFIRMED</span>':'<span class="tag" title="Player legs assume the usual starters. Rescan about an hour before kick-off when lineups are out.">LINEUPS NOT OUT</span>'}
+      <button class="sm" onclick="addBig(${fx.id})">Add to slip</button></div>
+      <div class="scroll"><table style="margin-top:8px"><tr><th>Leg</th><th class="n">Last 5</th><th class="n">This match</th><th>Fixture</th></tr>
+      ${b.legs.map(m=>`<tr><td>${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}</td><td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.pm)}</td><td class="small">${legNote(m,fx)}</td></tr>`).join('')}</table></div>
+      <div class="small" style="margin-top:8px">Whole builder lands in about <b>1 in ${Math.max(1,Math.round(1/b.joint))}</b> simulations of this match (${pct(b.joint)}) · Fair price <b>${(1/b.joint-1).toFixed(0)}/1</b> ·
+        as separate bets the legs would pay about <b>${(b.sep-1).toFixed(0)}/1</b>. Worth it on bet365 at <b class="pos">${(1.05/b.joint-1).toFixed(0)}/1 or more</b>.</div></div>`}).join('')
+  :'<div class="card muted">No matches for this filter.</div>'}
+  <div class="card small muted"><b>How these are built:</b> every leg landed in at least 4 of the last 5 (for each team involved, or in the player's last 5 appearances) and BetLab rates it at least 60% in this match, after allowing for how strong or weak this opponent is ("This match"). The "Fixture" column shows how this opponent changes things: how much of that stat the team (or the player's team) is projected to produce in this match compared with its usual amount. Legs are picked one at a time to keep the whole builder's chance as high as possible, from ${S.sims.toLocaleString()} simulations of the match.
+  Use bet365's <b>Sub On, Play On</b> for player legs where it is offered. Player legs assume the usual starters until lineups are out.</div>`;
+}
+function addBig(fxId){const fx=fixtures.find(f=>f.id===fxId);const b=fx&&bigBuilder(fx,bigN);if(!b)return;
+  slip=slip.filter(l=>l.eventId!==fxId);for(const m of b.legs)slip.push({eventId:fxId,mid:m.id,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts,odds:null,p:m.p});
+  store.set('slip',slip);renderSlip();toast(`${b.legs.length} legs added to the slip`)}
 
 /* ============================== BET SLIP ============================== */
 let slip=store.get('slip',[]);
@@ -784,7 +855,7 @@ function filterBar(extraTs=[]){
     <span class="grow"></span><span class="chip ${sortF==='time'?'on':''}" onclick="setSort('time')">⏱ Kick-off first</span><span class="chip ${sortF==='value'?'on':''}" onclick="setSort('value')">Best first</span></div>`;
 }
 const byTime=(ts,score)=>(a,b)=>sortF==='time'?(ts(a)-ts(b))||(score(b)-score(a)):(score(b)-score(a))||(ts(a)-ts(b));
-function rerenderTab(){renderPicks();renderFixtures();if($('#s-daily')?.classList.contains('on')&&typeof renderDaily==='function')renderDaily();if($('#s-racing')?.classList.contains('on')&&typeof renderRacing==='function')renderRacing()}
+function rerenderTab(){renderPicks();renderFixtures();if($('#s-big')?.classList.contains('on'))renderBigBuilders();if($('#s-daily')?.classList.contains('on')&&typeof renderDaily==='function')renderDaily();if($('#s-racing')?.classList.contains('on')&&typeof renderRacing==='function')renderRacing()}
 function setDay(k){dayF=k;rerenderTab()}
 function setSort(k){sortF=k;rerenderTab()}
 
@@ -1014,7 +1085,7 @@ function clearCache(){evCache={};lnCache={};store.set('ev',{});store.set('ln',{}
 function toast(t){const d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1c2330;border:1px solid #3fb6ff;padding:10px 16px;border-radius:10px;z-index:99';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
 function renderChips(){$('#leagueChips').innerHTML=LEAGUES.map(l=>`<span class="chip ${S.leagues.includes(l.id)?'on':''}" onclick="toggleLeague(${l.id})">${l.name}</span>`).join('')}
 function toggleLeague(id){S.leagues=S.leagues.includes(id)?S.leagues.filter(x=>x!==id):[...S.leagues,id];store.set('settings',S);renderChips()}
-function renderAll(){renderPicks();renderFixtures();renderBets();renderSlip();if(!$('#s-settings').innerHTML)renderSettings()}
+function renderAll(){renderPicks();renderFixtures();if($('#s-big')?.classList.contains('on'))renderBigBuilders();renderBets();renderSlip();if(!$('#s-settings').innerHTML)renderSettings()}
 document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
   document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='s-'+t.dataset.t));
   if(t.dataset.t==='live')loadLive();window.onTab&&onTab(t.dataset.t);if(t.dataset.t==='settings')renderSettings();if(t.dataset.t==='bets')renderBets()});

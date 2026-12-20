@@ -496,6 +496,6 @@ async function renderDaily(){
       <td><button class="sm" onclick="trackHorse(${feed.racing.races.indexOf(r)},'${esc(x.horse).replace(/'/g,'')}',${x.ew?'true':x.top&&x.rating!=='A'?"'place'":'false'})">Track</button></td></tr>`).join('')}</table>`
       :'<div class="muted">No rated runners yet. UK and Irish cards appear each morning.</div>'}</div>`;
 }
-window.onTab=t=>{if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
+window.onTab=t=>{if(t==='big')renderBigBuilders();if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
 loadFeed().then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()});
 setInterval(()=>loadFeed(true).then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()}),15*60e3);
