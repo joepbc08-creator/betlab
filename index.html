@@ -576,7 +576,7 @@ function analyse(fx){
 }
 /* One leg per theme keeps builders honest: fouls won by A = fouls committed by B, and saves mirror shots on target. */
 function theme(m){const p=m.id.split('|');const st=p[0]==='TOT'||p[0]==='MOST'?p[1]:p[0]==='TEAM'?p[2]:p[0]==='PL'?p[2]:'g';
-  const t={g:'goals',sot:'shots',saves:'shots',fouls:'disc',fw:'disc',fc:'disc',yc:'disc',corners:'corners'}[st]||'goals';
+  const t={g:'goals',sot:'shots',sh:'shots',shots:'shots',saves:'shots',fouls:'disc',fw:'disc',fc:'disc',yc:'disc',corners:'corners'}[st]||'goals';
   return (m.player?'pl:':'')+t}
 /* Beam search for bet builders: correlated legs evaluated jointly over the simulations. */
 function buildBuilders(fx){

@@ -135,7 +135,7 @@ async function abcMatchTips() {
     const k = Object.keys(d).find(k => k.startsWith('page-match-centre-tips')); const list = d[k]?.tips || [];
     return list.flatMap(t => (t.tips?.length ? t.tips : [t]).map(x => ({ t, x }))).filter(({ x }) => Number(x.odds?.decimal) > 1).map(({ t, x }) => ({
       src: "Andy's Bet Club", id: 'abcm' + (x.id || t.id), title: text(x.title || t.title), kind: 'Match tip', sport: 'football', start: iso(x.event_start_time), odds: Number(x.odds.decimal),
-      bookie: t.bookmaker?.name || 'bet365', url: 'https://andysbetclub.co.uk' + l + 'tips/',
+      bookie: t.bookmaker?.name || null, url: 'https://andysbetclub.co.uk' + l + 'tips/', // the match pages don't say which bookmaker the price is from
       legs: [{ event: text(x.event_name), start: iso(x.event_start_time), market: x.market_type || '', marketName: text(x.market_name), selection: text(x.selection_name), title: text(x.title),
         odds: Number(x.odds.decimal), reason: excerpt(x.research), home: x.extra?.home_team_name || null, away: x.extra?.away_team_name || null, competition: x.extra?.competition_name || null, player: x.extra?.related_player_name || null }],
     }));
