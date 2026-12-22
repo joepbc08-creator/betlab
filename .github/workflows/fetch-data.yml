@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/fetch-data.mjs', 'scripts/daily-bets.mjs', '.github/workflows/fetch-data.yml']
+    paths: ['scripts/fetch-data.mjs', 'scripts/daily-bets.mjs', 'scripts/tipster-record.mjs', '.github/workflows/fetch-data.yml']
 permissions:
   contents: write
 concurrency:
@@ -28,6 +28,10 @@ jobs:
         run: |
           git fetch -q --depth=1 origin data
           git show FETCH_HEAD:ledger.json > out/ledger.json 2>/dev/null || rm -f out/ledger.json
+          git show FETCH_HEAD:tipsters.json > out/tipsters.json 2>/dev/null || rm -f out/tipsters.json
+      - name: Save and settle tipster tips
+        continue-on-error: true
+        run: node scripts/tipster-record.mjs out
       - name: Check whether BetLab's bets need picking or settling
         id: need
         run: node scripts/daily-bets.mjs out --check

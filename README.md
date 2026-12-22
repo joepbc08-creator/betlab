@@ -70,3 +70,6 @@ Markets: 1X2, double chance, BTTS, goals O/U, match and team totals for SoT / co
 - Paper-trade first: click **Track all as 1u paper bets** for a few weeks and check the Model paper bets ROI.
 - Bookmaker card markets often count reds as 2 cards. BetLab counts yellow cards.
 - 18+. Gamble responsibly: BeGambleAware.org.
+
+## Tipster record
+`scripts/tipster-record.mjs` runs with every data update. It saves each football tip from freesupertips and Andy's Bet Club the first time it appears (always before kick-off), settles it from ESPN results, and keeps the record in `tipsters.json` on the `data` branch. The **Tipster record** tab shows win %, profit at £5 a tip, ROI, and splits by tip type and price.
