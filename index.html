@@ -120,6 +120,13 @@ details.bigrow>summary::-webkit-details-marker{display:none}
   header #scanBtn{padding:6px 10px;font-size:13px;white-space:nowrap}
 }
 details.tiprow>summary .hd>b:first-of-type{flex:1;min-width:0}
+table.t td.n{white-space:nowrap}
+@media (max-width:700px){
+  table.tl tr:first-child{display:none}
+  table.tl tr{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;border-bottom:1px solid #222b38;padding:8px 0}
+  table.tl td{border:0!important;padding:0!important}
+  table.tl td:nth-child(2){flex:1 1 100%}
+}
 </style>
 </head>
 <body>

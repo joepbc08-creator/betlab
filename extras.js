@@ -555,7 +555,7 @@ function tipGroupsHTML(shown,hidden){
 }
 
 // ---------- Tipster record: every freesupertips and Andy's Bet Club tip, saved before kick-off and settled from results ----------
-let tipRec=null,tipErr=null,tipAt=0,tipSrc='all',tipBand=0,tipShow=30;
+let tipRec=null,tipErr=null,tipAt=0,tipSrc='all',tipBand=0,tipShow=30,tipTypeF='all';
 const TIPNAME={fst:'freesupertips',abc:"Andy's Bet Club"};
 async function loadTipRec(force){
   if(tipRec&&!force&&Date.now()-tipAt<5*60e3)return;
@@ -564,7 +564,7 @@ async function loadTipRec(force){
   catch(e){tipErr=String(e.message||e)}
 }
 function tipType(t){const x=(t.kind+' '+t.title).toLowerCase();
-  return /correct score/.test(x)||t.legs.every(l=>/\b\d+-\d+$/.test(l.selection||''))?'Correct score':/bet builder|builder/.test(x)?'Bet builder':/boost/.test(x)?'Boost':/accumulator|acca|treble|double|four[- ]?fold/.test(x)||t.legs.length>1?'Accumulator':/score anytime|to score|goalscorer|scorer/.test(x)?'Goalscorer':/bet of the day|gem/.test(x)?'Bet of the day':'Single'}
+  return /correct score/.test(x)||t.legs.every(l=>/\b\d+-\d+$/.test(l.selection||''))?'Correct score':/bet builder|builder/.test(x)?'Bet builder':/boost/.test(x)?'Boost':/accumulator|acca|treble|\bdouble\b(?! chance)|four[- ]?fold/.test(x)||t.legs.length>1?'Accumulator':/score anytime|to score|goalscorer|scorer/.test(x)?'Goalscorer':/bet of the day|gem/.test(x)?'Bet of the day':'Single'}
 function tipStats(list){const d=list.filter(t=>t.status==='won'||t.status==='lost'),w=d.filter(t=>t.status==='won');
   const pl=d.reduce((s,t)=>s+(t.pl||0),0),stake=(tipRec?.stake||5)*d.length;
   return{n:d.length,w:w.length,l:d.length-w.length,pl,roi:stake?pl/stake:null,avg:d.length?d.reduce((s,t)=>s+t.odds,0)/d.length:null,
@@ -574,8 +574,14 @@ async function renderTipsters(){
   if(!tipRec){el.innerHTML='<div class="card">Loading the tipster record…</div>';await loadTipRec()}
   if(!tipRec){el.innerHTML=`<div class="card banner">Couldn't load the tipster record (${esc(tipErr||'')}). Try again in a minute.</div>`;return}
   const stake=tipRec.stake||5;
-  const all=tipRec.tips.filter(t=>(tipSrc==='all'||t.src===tipSrc)&&t.odds>=(tipBand||1));
-  const card=(k)=>{const S=tipStats(all.filter(t=>t.src===k));return `<div class="card"><h3 style="margin:0 0 8px">${TIPNAME[k]}</h3>
+  const base=tipRec.tips.filter(t=>(tipSrc==='all'||t.src===tipSrc)&&t.odds>=(tipBand||1));
+  // type filter: chips for every type, most profitable first
+  const tlist={};for(const t of base)(tlist[tipType(t)]=tlist[tipType(t)]||[]).push(t);
+  const tkeys=Object.keys(tlist).sort((a,b)=>tipStats(tlist[b]).pl-tipStats(tlist[a]).pl);
+  if(tipTypeF!=='all'&&!tlist[tipTypeF])tipTypeF='all';
+  const all=tipTypeF==='all'?base:tlist[tipTypeF];
+  const tchip=k=>{const S=k==='all'?null:tipStats(tlist[k]);return `<span class="chip ${tipTypeF===k?'on':''}" onclick="tipTypeF='${k}';tipShow=30;renderTipsters()">${k==='all'?'All types':esc(k)}${S&&S.n?` <b class="${S.pl>=0?'pos':'neg'}">${S.pl>=0?'+':''}${money(S.pl)}</b>`:''}</span>`};
+  const card=(k)=>{const S=tipStats(all.filter(t=>t.src===k));return `<div class="card"><h3 style="margin:0 0 8px">${TIPNAME[k]}${tipTypeF!=='all'?' · '+esc(tipTypeF):''}</h3>
     <div class="kpis">
       <div class="kpi"><div class="l">Profit at £${stake} a tip</div><div class="v ${S.pl>=0?'pos':'neg'}">${S.n?(S.pl>=0?'+':'')+money(S.pl):'-'}</div></div>
       <div class="kpi"><div class="l">Won – lost</div><div class="v">${S.w} – ${S.l}</div></div>
@@ -585,25 +591,26 @@ async function renderTipsters(){
       <div class="kpi"><div class="l">Biggest winner</div><div class="v">${S.big?odd(S.big.odds):'-'}</div></div></div>
     <div class="small muted" style="margin-top:6px">${S.open} tip${S.open===1?'':'s'} waiting on results${S.big?` · biggest winner: ${esc(S.big.title)}`:''}</div></div>`};
   // by type and price band
-  const types={};for(const t of all)(types[(tipSrc==='all'?(t.src==='fst'?'FST':'ABC')+' · ':'')+tipType(t)]=types[(tipSrc==='all'?(t.src==='fst'?'FST':'ABC')+' · ':'')+tipType(t)]||[]).push(t);
+  const types={};for(const t of base)(types[(tipSrc==='all'?(t.src==='fst'?'FST':'ABC')+' · ':'')+tipType(t)]=types[(tipSrc==='all'?(t.src==='fst'?'FST':'ABC')+' · ':'')+tipType(t)]||[]).push(t);
   const bands=[[1,2,'Under evens'],[2,5,'Evens to 4/1'],[5,11,'4/1 to 10/1'],[11,26,'10/1 to 25/1'],[26,1e9,'25/1 and bigger']];
-  const tr=(name,list)=>{const S=tipStats(list);return S.n?`<tr><td>${esc(name)}</td><td class="n">${S.n}</td><td class="n">${S.w}</td><td class="n">${Math.round(S.w/S.n*100)}%</td><td class="n">${odd(S.avg)}</td><td class="n ${S.pl>=0?'pos':'neg'}">${(S.pl>=0?'+':'')+money(S.pl)}</td><td class="n ${S.pl>=0?'pos':'neg'}">${(S.roi>=0?'+':'')+(S.roi*100).toFixed(0)}%</td></tr>`:''};
-  const head='<tr><th></th><th class="n">Settled</th><th class="n">Won</th><th class="n">Win %</th><th class="n">Avg odds</th><th class="n">Profit</th><th class="n">ROI</th></tr>';
+  const tr=(name,list,click)=>{const S=tipStats(list);return S.n?`<tr${click?` style="cursor:pointer${click.on?';background:#1b2a3d':''}" onclick="${click.js}"`:''}><td>${esc(name)}${click?' <span class="muted small">›</span>':''}</td><td class="n">${S.n}</td><td class="n hm">${S.w}</td><td class="n">${Math.round(S.w/S.n*100)}%</td><td class="n hm">${odd(S.avg)}</td><td class="n ${S.pl>=0?'pos':'neg'}">${(S.pl>=0?'+':'')+money(S.pl)}</td><td class="n ${S.pl>=0?'pos':'neg'}">${(S.roi>=0?'+':'')+(S.roi*100).toFixed(0)}%</td></tr>`:''};
+  const head='<tr><th></th><th class="n">Settled</th><th class="n hm">Won</th><th class="n">Win %</th><th class="n hm">Avg odds</th><th class="n">Profit</th><th class="n">ROI</th></tr>';
   const recent=all.slice().sort((a,b)=>Date.parse(b.start)-Date.parse(a.start));
   const legIc={won:'✅',lost:'❌',void:'➖',unchecked:'❔',pending:'⏳'};
-  const row=t=>`<tr><td class="small muted">${new Date(t.start).toLocaleDateString(undefined,{day:'numeric',month:'short'})}<br>${new Date(t.start).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}</td>
-    <td><b>${esc(t.title)}</b> <span class="small muted">${TIPNAME[t.src]} · ${esc(tipType(t))}${t.bookie?' · '+esc(t.bookie):''}</span>
+  const row=t=>`<tr><td class="small muted hm">${new Date(t.start).toLocaleDateString(undefined,{day:'numeric',month:'short'})}<br>${new Date(t.start).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}</td>
+    <td><b>${esc(t.title)}</b> <span class="small muted">${new Date(t.start).toLocaleDateString(undefined,{day:'numeric',month:'short'})} ${new Date(t.start).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})} · ${TIPNAME[t.src]} · ${esc(tipType(t))}${t.bookie?' · '+esc(t.bookie):''}</span>
       <div class="small">${t.legs.map(l=>`${legIc[l.state]||''} ${esc(l.title&&!/\+$/.test(l.selection||'')&&l.title.length<70?l.title:l.selection)}${l.match?` <span class="muted">(${esc(l.match)})</span>`:` <span class="muted">(${esc(l.event||'')})</span>`}`).join('<br>')}</div></td>
     <td class="n"><b>${odd(t.odds)}</b></td><td>${pillOf(t.status==='unchecked'?'void':t.status)}</td>
     <td class="n ${t.pl>0?'pos':t.pl<0?'neg':''}">${t.pl!=null&&(t.status==='won'||t.status==='lost')?(t.pl>0?'+':'')+money(t.pl):t.status==='pending'?'<span class="muted small">returns '+money(stake*t.odds)+'</span>':'<span class="muted small">not counted</span>'}</td></tr>`;
   el.innerHTML=`
   <div class="chips" style="margin-bottom:8px">${[['all','Both'],['fst','freesupertips'],['abc',"Andy's Bet Club"]].map(([k,n])=>`<span class="chip ${tipSrc===k?'on':''}" onclick="tipSrc='${k}';renderTipsters()">${n}</span>`).join('')}
     <span class="grow"></span><span class="small muted">Odds:</span>${[[0,'All'],[6,'5/1+'],[11,'10/1+'],[21,'20/1+']].map(([k,n])=>`<span class="chip ${tipBand===k?'on':''}" onclick="tipBand=${k};renderTipsters()">${n}</span>`).join('')}</div>
-  <div class="small muted" style="margin-bottom:12px">Every football tip both sites publish is saved before kick-off and settled from the real results, at £${stake} a tip at the odds they quoted. Tips with a leg that can't be checked (or a void leg) aren't counted. Record updated ${tipRec.updated?new Date(tipRec.updated).toLocaleString():'-'}.</div>
+  <div class="chips" style="margin-bottom:8px"><span class="small muted">Type:</span>${tchip('all')}${tkeys.map(tchip).join('')}</div>
+  <div class="small muted" style="margin-bottom:12px">${tipTypeF!=='all'?`<b style="color:var(--tx)">Showing ${esc(tipTypeF)} tips only.</b> `:''}Every football tip both sites publish is saved before kick-off and settled from the real results, at £${stake} a tip at the odds they quoted. Tips with a leg that can't be checked (or a void leg) aren't counted. Record updated ${tipRec.updated?new Date(tipRec.updated).toLocaleString():'-'}.</div>
   ${tipSrc==='all'?card('fst')+card('abc'):card(tipSrc)}
-  <div class="card"><h3 style="margin:0 0 8px">By type of tip</h3><div style="overflow-x:auto"><table class="t">${head}${Object.keys(types).sort((a,b)=>(tipSrc==='all'?b.slice(0,3).localeCompare(a.slice(0,3)):0)||tipStats(types[b]).pl-tipStats(types[a]).pl).map(k=>tr(k,types[k])).join('')||'<tr><td class="muted" colspan="7">No settled tips yet.</td></tr>'}</table></div></div>
-  <div class="card"><h3 style="margin:0 0 8px">By price</h3><div style="overflow-x:auto"><table class="t">${head}${bands.map(([a,b,n])=>tr(n,all.filter(t=>t.odds>=a&&t.odds<b))).join('')||''}</table></div></div>
-  <div class="card"><h3 style="margin:0 0 8px">All tips</h3><div style="overflow-x:auto"><table class="t"><tr><th>Kick-off</th><th>Tip</th><th class="n">Odds</th><th></th><th class="n">£${stake} returns</th></tr>${recent.slice(0,tipShow).map(row).join('')||'<tr><td colspan="5" class="muted">The first tips are saved on the next update (every 30 minutes).</td></tr>'}</table></div>
+  <div class="card"><h3 style="margin:0 0 4px">By type of tip</h3><div class="small muted" style="margin-bottom:6px">Tap a type to see only those tips.</div><div style="overflow-x:auto"><table class="t">${head}${Object.keys(types).sort((a,b)=>(tipSrc==='all'?b.slice(0,3).localeCompare(a.slice(0,3)):0)||tipStats(types[b]).pl-tipStats(types[a]).pl).map(k=>{const ty=k.replace(/^(FST|ABC) · /,''),sr=/^FST/.test(k)?'fst':/^ABC/.test(k)?'abc':tipSrc;return tr(k,types[k],{on:tipTypeF===ty&&(tipSrc===sr),js:`tipSrc='${sr}';tipTypeF='${ty}';tipShow=30;renderTipsters()`})}).join('')||'<tr><td class="muted" colspan="7">No settled tips yet.</td></tr>'}</table></div></div>
+  <div class="card"><h3 style="margin:0 0 8px">By price${tipTypeF!=='all'?' · '+esc(tipTypeF):''}</h3><div style="overflow-x:auto"><table class="t">${head}${bands.map(([a,b,n])=>tr(n,all.filter(t=>t.odds>=a&&t.odds<b))).join('')||''}</table></div></div>
+  <div class="card"><h3 style="margin:0 0 8px">${tipTypeF==='all'?'All tips':esc(tipTypeF)+' tips'} <span class="muted small">${recent.filter(t=>t.status==='pending').length} upcoming · ${recent.filter(t=>t.status==='won'||t.status==='lost').length} settled</span></h3><div style="overflow-x:auto"><table class="t tl"><tr><th class="hm">Kick-off</th><th>Tip</th><th class="n">Odds</th><th></th><th class="n">£${stake} returns</th></tr>${recent.slice(0,tipShow).map(row).join('')||'<tr><td colspan="5" class="muted">The first tips are saved on the next update (every 30 minutes).</td></tr>'}</table></div>
     ${recent.length>tipShow?`<button class="sm" style="margin-top:8px" onclick="tipShow+=50;renderTipsters()">Show more</button>`:''}</div>`;
 }
 window.onTab=t=>{if(t==='tipsters')renderTipsters();if(t==='big')renderBigBuilders();if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
