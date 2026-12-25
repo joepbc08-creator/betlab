@@ -99,6 +99,27 @@ header{padding-top:max(10px,env(safe-area-inset-top))}
 }
 footer{padding:20px;color:var(--mut);font-size:12px;text-align:center}
 svg text{fill:var(--mut);font-size:10px}
+
+/* compact rows: tap to open */
+details.tiprow{background:var(--panel2);border:1px solid #222b38;border-radius:10px;margin:6px 0;padding:8px 10px}
+details.tiprow>summary{list-style:none;cursor:pointer}
+details.tiprow>summary::-webkit-details-marker{display:none}
+details.tiprow>summary .hd{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+details.tiprow[open]>summary{border-bottom:1px solid #222b38;padding-bottom:6px;margin-bottom:6px}
+.one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.bigrow>summary{list-style:none;cursor:pointer}
+details.bigrow>summary::-webkit-details-marker{display:none}
+
+@media (max-width:700px){
+  header{flex-wrap:nowrap!important;gap:8px!important;padding:8px 10px!important}
+  header #leagueChips{flex:1;min-width:0;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  header .grow{display:none}
+  header #leagueChips .chip{flex-shrink:0;white-space:nowrap}
+  header #leagueChips::-webkit-scrollbar{display:none}
+  header .status{display:none}
+  header #scanBtn{padding:6px 10px;font-size:13px;white-space:nowrap}
+}
+details.tiprow>summary .hd>b:first-of-type{flex:1;min-width:0}
 </style>
 </head>
 <body>
@@ -111,21 +132,21 @@ svg text{fill:var(--mut);font-size:10px}
   <button id="scanBtn">Scan fixtures</button>
 </header>
 <nav id="tabs">
-  <div class="tab on" data-t="picks">Top picks</div>
-  <div class="tab" data-t="daily">Daily picks</div>
+  <div class="tab" data-t="daily">Today</div>
+  <div class="tab" data-t="tipsters">Tipsters</div>
+  <div class="tab" data-t="big">Builders</div>
   <div class="tab" data-t="record">BetLab's bets</div>
-  <div class="tab" data-t="tipsters">Tipster record</div>
-  <div class="tab" data-t="big">Big builders</div>
   <div class="tab" data-t="racing">Racing</div>
-  <div class="tab" data-t="fixtures">Fixtures &amp; research</div>
+  <div class="tab" data-t="picks">Model picks</div>
+  <div class="tab" data-t="fixtures">Fixtures</div>
   <div class="tab" data-t="live">Live <span class="badge" id="liveBadge" style="display:none">0</span></div>
   <div class="tab" data-t="bets">My bets</div>
-  <div class="tab" data-t="settings">Settings</div>
+  <div class="tab" data-t="settings">⚙</div>
 </nav>
 <div class="wrap">
 <main>
   <div id="banner"></div>
-  <section id="s-picks" class="on"></section>
+  <section id="s-picks"></section>
   <section id="s-daily"></section>
   <section id="s-record"></section>
   <section id="s-tipsters"></section>
@@ -683,19 +704,18 @@ function renderBigBuilders(){
   el.innerHTML=`${filterBar()}
   <div class="chips" style="margin-bottom:12px">${[[17,'Premier League'],[0,'All leagues']].map(([k,n])=>`<span class="chip ${bigLeague===k?'on':''}" onclick="bigLeague=${k};renderBigBuilders()">${n}</span>`).join('')}
     <span class="grow"></span><span class="small muted">Minimum price:</span>${[20,45,100].map(n=>`<span class="chip ${bigT===n?'on':''}" onclick="bigT=${n};renderBigBuilders()">${n}/1</span>`).join('')}</div>
-  <div class="small muted" style="margin:-4px 0 12px">Only bets you can add in bet365's Bet Builder: result, both teams to score, goals, corners and cards lines, Most shots / shots on target / corners / cards, and player shots, shots on target, fouls, cards and scorers. Player bets are under the Players, Shots and Cards/Fouls tabs on the match page.</div>
+  <details class="small muted" style="margin:-4px 0 12px"><summary style="cursor:pointer">How these work (tap a match to see its legs)</summary>Only bets you can add in bet365's Bet Builder: result, both teams to score, goals, corners and cards lines, Most shots / shots on target / corners / cards, and player shots, shots on target, fouls, cards and scorers. Player bets are under the Players, Shots and Cards/Fouls tabs on the match page.</details>
   ${list.length?list.map(fx=>{const b=bigBuilder(fx,bigT);if(b.legs.length<3||!b.reached)return `<div class="card"><b>${esc(fx.home)} v ${esc(fx.away)}</b> <span class="muted small">${fmtTime(fx.ts)}</span><div class="muted small">Not enough bet365 builder legs that landed 3+ of the last 5 to reach ${bigT}/1 here.</div></div>`;
-    return `<div class="card"><div class="fx" style="cursor:default"><span class="muted small" style="width:120px">${fmtTime(fx.ts)}</span><span class="t">${esc(fx.home)} v ${esc(fx.away)}</span>
-      ${fx.xi?'<span class="tag">XI CONFIRMED</span>':'<span class="tag" title="Player legs assume the usual starters. Rescan about an hour before kick-off when lineups are out.">LINEUPS NOT OUT</span>'}
-      <button class="sm" onclick="addBig(${fx.id})">Add to slip</button></div>
+    return `<details class="card bigrow"><summary><div style="display:flex;gap:8px;align-items:center">
+      <div style="flex:1;min-width:0"><b>${esc(fx.home)} v ${esc(fx.away)}</b><div class="small muted">${fmtTime(fx.ts)} · ${b.legs.length} legs · lands about 1 in ${Math.max(1,Math.round(1/b.joint))}${fx.xi?' · XI out':''}</div></div>
+      <b style="white-space:nowrap">${Math.round(b.est-1)}/1</b><button class="sm" onclick="event.preventDefault();addBig(${fx.id})">Add</button></div></summary>
       <div class="scroll"><table style="margin-top:8px"><tr><th>Leg</th><th class="n">Last 5</th><th class="n">This match</th><th>Fixture</th></tr>
       ${b.legs.map(m=>`<tr><td>${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}</td><td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.pm)}</td><td class="small">${legNote(m,fx)}</td></tr>`).join('')}</table></div>
       <div class="small" style="margin-top:8px">${b.legs.length} legs · estimated bet365 price <b>about ${Math.round(b.est-1)}/1</b> (the legs pay ${Math.round(b.sep-1)}/1 as separate bets; builders usually pay about 20% less)${b.weak?` · <span style="color:var(--warn,#e0a030)">${b.weak} leg${b.weak>1?"s":""} only landed 3 of the last 5 (needed to reach ${bigT}/1)</span>`:""} ·
         lands in about <b>1 in ${Math.max(1,Math.round(1/b.joint))}</b> simulations of this match (${pct(b.joint)}) · fair price ${Math.round(1/b.joint-1)}/1.
-        ${b.est*b.joint>=1.05?'<b class="pos">Value if bet365 offers about this price.</b>':`<span class="muted">Worth it at ${Math.round(1.05/b.joint-1)}/1 or more.</span>`}</div></div></div>`}).join('')
+        ${b.est*b.joint>=1.05?'<b class="pos">Value if bet365 offers about this price.</b>':`<span class="muted">Worth it at ${Math.round(1.05/b.joint-1)}/1 or more.</span>`}</div></div></details>`}).join('')
   :'<div class="card muted">No matches for this filter.</div>'}
-  <div class="card small muted"><b>How these are built:</b> every leg landed in at least 4 of the last 5 (for each team involved, or in the player's last 5 appearances) and BetLab rates it at least 60% in this match, after allowing for how strong or weak this opponent is ("This match"). The "Fixture" column shows how this opponent changes things: how much of that stat the team (or the player's team) is projected to produce in this match compared with its usual amount. Legs are picked one at a time to keep the whole builder's chance as high as possible, from ${S.sims.toLocaleString()} simulations of the match.
-  Use bet365's <b>Sub On, Play On</b> for player legs where it is offered. Player legs assume the usual starters until lineups are out.</div>`;
+`;
 }
 function addBig(fxId){const fx=fixtures.find(f=>f.id===fxId);const b=fx&&bigBuilder(fx,bigT);if(!b)return;
   slip=slip.filter(l=>l.eventId!==fxId);for(const m of b.legs)slip.push({eventId:fxId,mid:m.id,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts,odds:null,p:m.p});
@@ -1102,6 +1122,7 @@ function toggleLeague(id){S.leagues=S.leagues.includes(id)?S.leagues.filter(x=>x
 function renderAll(){renderPicks();renderFixtures();if($('#s-big')?.classList.contains('on'))renderBigBuilders();renderBets();renderSlip();if(!$('#s-settings').innerHTML)renderSettings()}
 document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
   document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='s-'+t.dataset.t));
+  try{localStorage.setItem('bl_tab',t.dataset.t)}catch{}
   if(t.dataset.t==='live')loadLive();window.onTab&&onTab(t.dataset.t);if(t.dataset.t==='settings')renderSettings();if(t.dataset.t==='bets')renderBets()});
 $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}

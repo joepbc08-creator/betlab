@@ -195,15 +195,18 @@ function tipHTML(t,i){
       :t.edge>-0.08?`<span class="muted">Model roughly agrees: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`
       :`<span class="neg">Model is less keen: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`)
     :mt.covered?`<span class="muted">Model checked ${mt.covered} of ${mt.of} legs${t.partEdge!=null?`: ${t.partEdge>0?'<span class="pos">likes them</span>':'less keen on them'} (${t.partEdge>0?'+':''}${(t.partEdge*100).toFixed(0)}%)`:''}</span>`:`<span class="muted">Not covered by the model (league or market not modelled)</span>`;
-  return `<div class="builder"><div class="hd">${t.full?diffPill(t.model.p):'<span class="tag" title="The model could not check this tip, so no chance is shown">NOT CHECKED</span>'}<b>${esc(t.title)}</b><span class="grow"></span>
+  const sum=t.legs.map(l=>l.selection).join(' + ');
+  return `<details class="tiprow"><summary><div class="hd">${t.full?diffPill(t.model.p):'<span class="tag" title="The model could not check this tip, so no chance is shown">NOT CHECKED</span>'}<b>${esc(t.title)}</b><span class="grow"></span>
     <b>${t.odds?odd(t.odds):''}</b>${t.bookie?`<span class="muted small">${esc(t.bookie)}</span>`:''}</div>
+    <div class="small muted one">${t.start?fmtTime(Date.parse(t.start)/1000)+' · ':''}${t.legs.length>1?t.legs.length+' legs: ':''}${esc(sum)}${!t.legs.length||t.legs.length>1?'':' · '+esc(t.legs[0].event||'')}${t.full&&t.edge>0.05?' · <span class="pos">model likes it</span>':''}</div></summary>
+    <div class="tipbody">
     <div class="small muted">${esc(t.src)}${t.expert?' · '+esc(t.expert):''} · ${esc(t.kind)}${t.start?' · '+fmtTime(Date.parse(t.start)/1000):''}${t.confidence?` · confidence ${t.confidence}/3`:''}${t.backers>1?` · <b class="pos">backed by ${t.backers} tipsters</b>`:''}</div>
     ${t.narrative?`<div class="small" style="margin:6px 0">${esc(t.narrative)}</div>`:''}
     ${t.legs.map((l,j)=>`<div class="leg" style="display:block"><div>✔ <b>${esc(l.selection)}</b> ${l.marketName&&!/^match odds$/i.test(l.marketName)?`<span class="muted">(${esc(l.marketName)})</span>`:''} <span class="muted small">· ${esc(l.event)}</span>${l.odds?` <span class="muted small">@ ${odd(l.odds)}</span>`:''}${mt.maps?.[j]?`<span class="tag">MODELLED</span> ${mt.maps[j].ids.map(id=>{const h=hit5(mt.maps[j].fx,mkt(id,mt.maps[j].fx));return h?`<span class="small" title="How often this landed in the last 5 games">last 5: ${h5HTML(h,mt.maps[j].fx)}</span>`:''}).join(' ')}`:''}</div>
       ${l.reason?`<div class="small muted" style="margin:2px 0 0 16px">${esc(l.reason)}</div>`:''}</div>`).join('')}
     <div class="small" style="margin-top:6px">${check}</div>
     <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${mt.maps&&mt.covered===mt.of?`<button class="sm" onclick="tipToSlip(${i})">Add to slip</button>`:''}
-      <button class="sm ghost" onclick="trackTip(${i})">Track</button><a class="small" href="${esc(t.url)}" target="_blank" rel="noopener">Full write-up ↗</a></div></div>`;
+      <button class="sm ghost" onclick="trackTip(${i})">Track</button><a class="small" href="${esc(t.url)}" target="_blank" rel="noopener">Full write-up ↗</a></div></div></details>`;
 }
 let ratedTips=[];
 function tipToSlip(i){const t=ratedTips[i];if(!t?.model?.maps)return;for(const m of t.model.maps)if(m)for(const id of m.ids)addToSlip(m.fx.id,id);toast('Added to the slip')}
@@ -479,14 +482,15 @@ async function renderDaily(){
   const top=[...vp.slice(0,3).map(v=>({ts:v.fx.ts,kind:'Model value',p:v.m.p,title:v.m.label,sub:`${v.fx.home} v ${v.fx.away} · ${fmtTime(v.fx.ts)}`,odds:v.m.odds,book:v.m.book,why:`Model ${pct(v.m.p)} vs bookmaker ${pct(1/v.m.odds)} (+${(v.m.edge*100).toFixed(0)}% value)`})),
     ...shown.map(x=>x.t).filter(t=>t.full&&t.edge>0).sort((a,b)=>b.edge-a.edge).slice(0,3).map(t=>({ts:tts(t),kind:t.src,p:t.p,title:t.title,sub:t.legs.map(l=>l.selection).join(' + '),odds:t.odds,book:t.bookie,why:`Tipster pick the model agrees with (+${(t.edge*100).toFixed(0)}% value)`})),
     ...horses.filter(h=>h.x.rating==='A').slice(0,3).map(({r,x})=>({ts:rts(r),kind:'Racing',p:x.ew?x.pp:x.p,title:`${x.horse}${x.ew?' (each way)':''}`,sub:`${r.time} ${r.course}`,odds:x.dec,why:x.why.join(' · ')}))];
+  top.sort((a,b)=>b.p*(b.odds||1)-a.p*(a.odds||1));top.splice(5);
   if(sortF==='time')top.sort((a,b)=>a.ts-b.ts);
   el.innerHTML=`${filterBar((feed.racing?.races||[]).map(rts))}
   ${feed.err?`<div class="banner">Tipster and racing feed not available yet (${esc(feed.err)}). It updates every 30 minutes from GitHub. Model picks below still work.</div>`:''}
   <div class="card"><h3>⭐ Today's recommended bets</h3>
     ${top.length?top.map(x=>`<div class="leg" style="display:block;padding:8px 0">${diffPill(x.p)} <b>${esc(x.title)}</b> ${x.odds?`<b style="float:right">${odd(x.odds)}${x.book?` <span class="muted small">${esc(x.book)}</span>`:''}</b>`:''}
-      <div class="small muted">${esc(x.kind)} · ${esc(x.sub)}${isFinite(x.ts)?' · '+fmtTime(x.ts):''}</div><div class="small">${esc(x.why)}</div></div>`).join('')
+      <div class="small muted one">${esc(x.kind)} · ${esc(x.sub.replace(/ · [A-Z][a-z]{2}, .*$/,''))}${isFinite(x.ts)?' · '+fmtTime(x.ts):''}</div><div class="small">${esc(x.why)}</div></div>`).join('')
       :'<div class="muted">Nothing clears the bar yet today. That is fine: no bet is better than a bad bet.</div>'}
-    <div class="small muted" style="margin-top:8px">Difficulty: <b>Easy</b> = about 55%+ chance, <b>Medium</b> 30–55%, <b>Hard</b> 12–30%, <b>Almost impossible</b> under 12% (shown only with strong backing or model value).</div></div>
+    <details class="small muted" style="margin-top:8px"><summary style="cursor:pointer">What Easy / Medium / Hard mean</summary>Difficulty: <b>Easy</b> = about 55%+ chance, <b>Medium</b> 30–55%, <b>Hard</b> 12–30%, <b>Almost impossible</b> under 12% (shown only with strong backing or model value).</details></div>
   ${tipGroupsHTML(shown,hidden)}
   <div class="card"><h3>🧱 Best bet builders from the model</h3>${blds.length?blds.map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">Scan fixtures to build these.</div>'}</div>
   <div class="card"><h3>🐎 Racing picks</h3>${horses.length?`<table><tr><th>Race</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n hm">Place</th><th></th></tr>${horses.map(({r,x})=>`<tr><td class="small">${esc(r.time)} ${esc(r.course)}</td>
@@ -515,11 +519,11 @@ function tipGroupsHTML(shown,hidden){
     const bestK=keys.find(k=>{const R=typeRecord(src,k);return R?.n>=3&&R.pl>0});
     out.push(`<div class="card"><h3 style="margin-bottom:4px">🧠 ${TIPNAME[src]} today <span class="muted small">checked by the model${upd}</span></h3>
       <div class="small" style="margin-bottom:10px">Their record so far: ${recLine(total)} · <a href="#" onclick="tipSrc='${src}';document.querySelector('[data-t=tipsters]').click();return false">full record</a></div>
-      ${keys.length?keys.map(k=>{const R=typeRecord(src,k);return `<details ${k===bestK||keys.length<=2?'open':''} style="border-top:1px solid #222b38;padding:8px 0">
+      ${keys.length?keys.map(k=>{const R=typeRecord(src,k);return `<details ${k===bestK?'open':''} style="border-top:1px solid #222b38;padding:8px 0">
         <summary style="cursor:pointer"><b>${esc(k)}</b> <span class="muted small">${groups[k].length} today</span>${k===bestK?' <span class="tag" style="background:#173d2a;color:#2ecc71">BEST EARNER SO FAR</span>':''}
           <div class="small" style="margin:2px 0 0 14px">Record: ${recLine(R)}</div></summary>
-        ${groups[k].slice(0,tipGrpAll[src+k]?999:8).map(({t,i})=>tipHTML(t,i)).join('')}
-        ${groups[k].length>8&&!tipGrpAll[src+k]?`<button class="sm" onclick="tipGrpAll['${src+k}']=1;renderDaily()">Show all ${groups[k].length}</button>`:''}</details>`}).join('')
+        ${groups[k].slice(0,tipGrpAll[src+k]?999:5).map(({t,i})=>tipHTML(t,i)).join('')}
+        ${groups[k].length>5&&!tipGrpAll[src+k]?`<button class="sm" onclick="tipGrpAll['${src+k}']=1;renderDaily()">Show all ${groups[k].length}</button>`:''}</details>`}).join('')
         :'<div class="muted">No tips from them for this day yet.</div>'}
     </div>`);
   }
@@ -583,3 +587,6 @@ async function renderTipsters(){
 window.onTab=t=>{if(t==='tipsters')renderTipsters();if(t==='big')renderBigBuilders();if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
 loadFeed().then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()});
 setInterval(()=>loadFeed(true).then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()}),15*60e3);
+
+// open the last tab used (Today the first time)
+(()=>{const k=(()=>{try{return localStorage.getItem('bl_tab')}catch{return null}})()||'daily';(document.querySelector(`#tabs .tab[data-t="${k}"]`)||document.querySelector('#tabs .tab[data-t="daily"]')).click()})();
