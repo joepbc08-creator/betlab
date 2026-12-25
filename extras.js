@@ -33,21 +33,36 @@ const impliedP=(odds,legs=1)=>odds?Math.min(0.97,(1/odds)*Math.pow(0.95,Math.max
 
 /* ============================== NAME MATCHING ============================== */
 const norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
-  .replace(/\b(fc|afc|cf|sc|ac|club|de|the|cd|ud|rc|sd|ss|as|calcio|1\.)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim();
-const ALIAS={'man utd':'manchester united','man united':'manchester united','man city':'manchester city','spurs':'tottenham hotspur','wolves':'wolverhampton wanderers',
+  .replace(/(^|\s)1\.(?=\s)/g,' ').replace(/\b(fc|afc|cf|sc|ac|club|de|the|cd|ud|rc|sd|ss|as|calcio)\b/g,' ').replace(/[^a-z0-9]+/g,' ').trim();
+const ALIAS={'inter milan':'internazionale','inter':'internazionale','man utd':'manchester united','man united':'manchester united','man city':'manchester city','spurs':'tottenham hotspur','wolves':'wolverhampton wanderers',
   'nottm forest':'nottingham forest','forest':'nottingham forest','newcastle':'newcastle united','west ham':'west ham united','brighton':'brighton hove albion',
   'la coruna':'deportivo','deportivo la coruna':'deportivo','athletic bilbao':'athletic','atletico madrid':'atletico','atleti':'atletico','inter':'internazionale',
   'psg':'paris saint germain','gladbach':'borussia monchengladbach','leverkusen':'bayer leverkusen','dortmund':'borussia dortmund','c palace':'crystal palace',
   'qpr':'queens park rangers','west brom':'west bromwich albion','sheff utd':'sheffield united','sheff wed':'sheffield wednesday','betis':'real betis'};
-const teamKey=s=>{const n=norm(s);return ALIAS[n]||n};
-function sameTeam(a,b){const x=teamKey(a),y=teamKey(b);if(!x||!y)return false;if(x===y||x.includes(y)||y.includes(x))return true;
-  const xs=x.split(' ').filter(w=>w.length>3),ys=new Set(y.split(' ').filter(w=>w.length>3));return xs.some(w=>ys.has(w))}
+const teamKey=s=>{const n=norm(s).replace(/\butd\b/g,'united');return ALIAS[n]||ALIAS[norm(s)]||n};
+// words too common in team names to identify a club on their own ("Man City" is not "Norwich City")
+const GENERIC=new Set(['city','united','town','county','athletic','rovers','albion','wanderers','real','sporting','club','hotspur','west','north','south','east','park','rangers','dynamo','olympic','olympique','borussia','calcio','sport','saint','racing','union','queens','academy']);
+function teamMatch(a,b){const x=teamKey(a),y=teamKey(b);if(!x||!y)return 0;if(x===y)return 3;
+  const short=x.length<y.length?x:y,long=x.length<y.length?y:x;
+  if(short.length>=4&&(' '+long+' ').includes(' '+short+' ')&&!GENERIC.has(short))return 2;
+  const W=z=>z.split(' ').filter(w=>w.length>3&&!GENERIC.has(w)),G=z=>z.split(' ').filter(w=>GENERIC.has(w));
+  const xs=W(x),ys=W(y);if(!xs.some(w=>ys.includes(w)))return 0;
+  const gx=G(x),gy=G(y);if(gx.length&&gy.length&&!gx.some(w=>gy.includes(w)))return 0;          // Bristol City v Bristol Rovers, Man Utd v Man City
+  const ex=xs.filter(w=>!ys.includes(w)),ey=ys.filter(w=>!xs.includes(w));
+  if((ex.length&&(ey.length||gy.length))||(ey.length&&gx.length))return 0;                      // Sheffield Wednesday v Sheffield United
+  return 1}
+function sameTeam(a,b){return teamMatch(a,b)>0}
 const fxNames=fx=>[fx.home,fx.away,fx.ht?.name,fx.at?.name];
-function findFixture(home,away,eventName){
+function findFixture(home,away,eventName,start){
   if((!home||!away)&&eventName){const m=String(eventName).split(/\s+(?:v|vs|vs\.|-)\s+/i);if(m.length===2){home=m[0];away=m[1]}}
-  if(!home&&!away)return null;
-  return fixtures.find(fx=>fx.hp&&(sameTeam(home,fx.home)||sameTeam(home,fx.ht?.name))&&(sameTeam(away,fx.away)||sameTeam(away,fx.at?.name)))
-    ||fixtures.find(fx=>fx.hp&&((sameTeam(home,fx.home)||sameTeam(home,fx.ht?.name))||(sameTeam(away,fx.away)||sameTeam(away,fx.at?.name)))&&home&&away);
+  if(!home||!away)return null;
+  const t=start?Date.parse(start)/1000:null;let best=null,bs=0;
+  for(const fx of fixtures){if(!fx.hp)continue;
+    const h=Math.max(teamMatch(home,fx.home),teamMatch(home,fx.ht?.name)),a=Math.max(teamMatch(away,fx.away),teamMatch(away,fx.at?.name));
+    if(!h||!a)continue;                        // both teams must match
+    const sc=h+a-(t&&Math.abs(fx.ts-t)>6*3600?3:0);
+    if(sc>bs){bs=sc;best=fx}}
+  return bs>=2?best:null;
 }
 const surname=s=>norm(s).split(' ').filter(Boolean).pop()||'';
 function findPlayer(fx,name){
@@ -60,7 +75,7 @@ function findPlayer(fx,name){
 /* ============================== TIP → MODEL MARKETS ============================== */
 // Returns a list of BetLab market ids for one tipster leg, or null when the bet isn't one the model prices.
 function mapLeg(leg){
-  const fx=findFixture(leg.home,leg.away,leg.event);if(!fx)return null;
+  const fx=findFixture(leg.home,leg.away,leg.event,leg.start);if(!fx)return null;
   const sel=String(leg.selection||'').replace(/\s*\+\s*$/,''),s=norm(sel),mk=String(leg.market||'').toUpperCase(),mn=norm(leg.marketName||leg.title||'');
   const sideOf=t=>sameTeam(t,fx.home)||sameTeam(t,fx.ht?.name)?'h':sameTeam(t,fx.away)||sameTeam(t,fx.at?.name)?'a':null;
   const line=(str,def)=>{const m=String(str).match(/(\d+(?:\.\d+)?)/);return m?+m[1]:def};
@@ -79,6 +94,7 @@ function mapLeg(leg){
     else if((m=mk.match(/^OVER_UNDER_(\d)(\d)$/)))ids.push(`TOT|g|${ou}|${line(sel,+(m[1]+'.'+m[2]))}`);
     else if((m=mk.match(/^(HOME|AWAY)_TEAM_OVER\/UNDER_([\d.]+)_GOALS$/)))ids.push(`TEAM|${m[1]==='HOME'?'h':'a'}|g|${ou}|${line(sel.replace(/^\D+$/,''),+m[2])}`);
     else if((m=mk.match(/^TOTAL_CORNERS_([\d.]+)$/)))ids.push(`TOT|corners|${ou}|${line(sel,+m[1])}`);
+    else if((m=mk.match(/^(HOME|AWAY)(?:_TEAM)?_TOTAL_CORNERS_([\d.]+)$/)))ids.push(`TEAM|${m[1]==='HOME'?'h':'a'}|corners|${ou}|${line(sel,+m[2])}`);
     else if((m=mk.match(/^(HOME|AWAY)_TEAM_TOTAL_CARDS_([\d.]+)$/)))ids.push(`TEAM|${m[1]==='HOME'?'h':'a'}|yc|${ou}|${line(sel,+m[2])}`);
     else if((m=mk.match(/^TOTAL_CARDS_([\d.]+)$/)))ids.push(`TOT|yc|${ou}|${line(sel,+m[1])}`);
     else if((m=mk.match(/^TEAM_TO_HAVE_(\d+)_OR_MORE_SHOTS_ON_TARGET$/))){const sd=sideOf(sel);if(sd)ids.push(`TEAM|${sd}|sot|O|${+m[1]-0.5}`)}
@@ -112,6 +128,8 @@ function textIds(fx,sel,mn,player,sideOf){
     else if((m=mn.match(/to be fouled (\d+)(?: or more)? times?/)))push(player('fw',+m[1],sel));
     else if(/shown a card|to be carded|to be booked/.test(mn))push(player('yc',1,sel));
     else if(/^(to score|to score anytime|anytime goalscorer|goal scorer anytime)$/.test(mn)){const sd=sideOf(sel);push(sd?`TEAM|${sd}|g|O|0.5`:player('g',1,sel))}
+    else if((m=mn.match(/^to win (?:and |& )?(over|under) (\d+(?: \d+)?) goals$/))){const sd=sideOf(sel);if(sd)ids.push('RES|'+sd,`TOT|g|${m[1]==='under'?'U':'O'}|${num(m[2])}`)}
+    else if(/^to win (?:and |& )?(?:both teams to score|btts)$/.test(mn)){const sd=sideOf(sel);if(sd)ids.push('RES|'+sd,'BTTS|Y')}
     else if(/^to win$|^match odds$|^match result$/.test(mn)&&!/\d/.test(s)){const sd=/^draw$/.test(s)?'x':sideOf(sel);if(sd)ids.push('RES|'+sd)}
     else if(/^both teams to score$/.test(mn)&&/^(yes|no)$/.test(s))ids.push(s==='no'?'BTTS|N':'BTTS|Y');
     else if(/^(goals|total goals|match goals)$/.test(mn)&&(m=s.match(/^(over|under) (\d+(?: \d+)?)$/)))ids.push(`TOT|g|${ou}|${num(m[2])}`);
@@ -120,7 +138,7 @@ function textIds(fx,sel,mn,player,sideOf){
     else if(/^double chance$/.test(mn)&&(m=s.match(/^(.+?) (?:and|or) draw$/))){const sd=sideOf(m[1]);if(sd)ids.push(sd==='h'?'DC|1X':'DC|X2')}
     if(ids.length)return ids;
   }
-  if(/correct score/.test(mn)&&(m=sel.match(/^(.+?)\s+(\d+)\s*-\s*(\d+)$/))){const a=+m[2],b=+m[3];
+  if((/correct score/.test(mn)||!mn)&&(m=sel.match(/^(.+?)\s+(\d+)\s*-\s*(\d+)$/))){const a=+m[2],b=+m[3];
     if(/^draw$/i.test(m[1].trim()))ids.push(`CS|${a}|${b}`);else{const sd=sideOf(m[1]);if(sd)ids.push(sd==='h'?`CS|${a}|${b}`:`CS|${b}|${a}`)}}
   else if((m=sel.match(/^(.+?)\s*([+-]\d+)$/))&&sideOf(m[1]))ids.push(`HCP|${sideOf(m[1])}|${+m[2]}`);
   else if((m=s.match(/^(.+?) draw no bet$/))){const sd=sideOf(m[1]);if(sd)ids.push('DNB|'+sd)}
@@ -161,10 +179,14 @@ function collectB365(list){
 // Model chance for a whole tip; legs on the same match are priced jointly so their correlation counts.
 function modelTip(tip){
   const maps=tip.legs.map(mapLeg);const ok=maps.filter(Boolean);
-  if(!ok.length)return {covered:0,of:tip.legs.length,p:null};
+  // why a leg could not be checked: its match is outside the leagues BetLab models, or the bet type is one it can't price
+  const miss=tip.legs.filter((l,j)=>!maps[j]);
+  const noMatch=miss.filter(l=>!findFixture(l.home||l.teams?.[0],l.away||l.teams?.[1],l.event,l.start||tip.start)).length;
+  const why=!miss.length?'':noMatch===miss.length?'league BetLab doesn\'t model':noMatch?'league not modelled, bet type not priced':'bet type BetLab can\'t price';
+  if(!ok.length)return {covered:0,of:tip.legs.length,p:null,why};
   const by=new Map();for(const m of ok){const a=by.get(m.fx)||[];a.push(...m.ids);by.set(m.fx,a)}
   let p=1;for(const [fx,ids] of by){const u=[...new Set(ids)];const jp=jointProb(fx,u);p*=jp??0}
-  return {covered:ok.length,of:tip.legs.length,p,maps};
+  return {covered:ok.length,of:tip.legs.length,p,maps,why};
 }
 
 /* ============================== TIP RATING ============================== */
@@ -196,7 +218,7 @@ function tipHTML(t,i){
       :`<span class="neg">Model is less keen: ${pct(t.model.p)} vs ${pct(t.imp)} implied</span>`)
     :mt.covered?`<span class="muted">Model checked ${mt.covered} of ${mt.of} legs${t.partEdge!=null?`: ${t.partEdge>0?'<span class="pos">likes them</span>':'less keen on them'} (${t.partEdge>0?'+':''}${(t.partEdge*100).toFixed(0)}%)`:''}</span>`:`<span class="muted">Not covered by the model (league or market not modelled)</span>`;
   const sum=t.legs.map(l=>l.selection).join(' + ');
-  return `<details class="tiprow"><summary><div class="hd">${t.full?diffPill(t.model.p):'<span class="tag" title="The model could not check this tip, so no chance is shown">NOT CHECKED</span>'}<b>${esc(t.title)}</b><span class="grow"></span>
+  return `<details class="tiprow"><summary><div class="hd">${t.full?diffPill(t.model.p):`<span class="tag" title="The model could not check ${mt.covered?'every leg of ':''}this tip, so no chance is shown">NOT CHECKED${mt.why?' · '+esc(mt.why):''}</span>`}<b>${esc(t.title)}</b><span class="grow"></span>
     <b>${t.odds?odd(t.odds):''}</b>${t.bookie?`<span class="muted small">${esc(t.bookie)}</span>`:''}</div>
     <div class="small muted one">${t.start?fmtTime(Date.parse(t.start)/1000)+' · ':''}${t.legs.length>1?t.legs.length+' legs: ':''}${esc(sum)}${!t.legs.length||t.legs.length>1?'':' · '+esc(t.legs[0].event||'')}${t.full&&t.edge>0.05?' · <span class="pos">model likes it</span>':''}</div></summary>
     <div class="tipbody">

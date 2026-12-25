@@ -169,7 +169,10 @@ const LEAGUES=[
   {id:18,name:'Championship',short:'Champ'},
   {id:8,name:'LaLiga',short:'LaLiga'},
   {id:35,name:'Bundesliga',short:'Bundes'},
-  {id:34,name:'Ligue 1',short:'Ligue 1'}];
+  {id:34,name:'Ligue 1',short:'Ligue 1'},
+  {id:36,name:'Scottish Premiership',short:'SPFL'},
+  {id:24,name:'League One',short:'L1'},
+  {id:25,name:'League Two',short:'L2'}];
 const LIDS=new Set(LEAGUES.map(l=>l.id));
 const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
 const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
@@ -177,6 +180,8 @@ const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'http
 const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
   set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
 let S={...DEF,...store.get('settings',{})};
+// one-time: switch on the leagues added later (Scottish Premiership, League One, League Two) so tipster bets there can be checked
+if(!S.lg2){S.leagues=[...new Set([...(S.leagues||[]),36,24,25])];S.lg2=1;store.set('settings',S)}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pct=p=>(p*100).toFixed(0)+'%';
@@ -240,7 +245,7 @@ function parseLineups(js){
    ESPN's public API allows requests from any website, so the hosted page works on any device.
    Its events are converted into the SofaScore-shaped objects the rest of the app uses. */
 const ESPN='https://site.api.espn.com/apis/site/v2/sports/soccer';
-const SLUG={17:'eng.1',18:'eng.2',8:'esp.1',35:'ger.1',34:'fra.1'};
+const SLUG={17:'eng.1',18:'eng.2',8:'esp.1',35:'ger.1',34:'fra.1',36:'sco.1',24:'eng.3',25:'eng.4'};
 const LID_OF=Object.fromEntries(Object.entries(SLUG).map(([k,v])=>[v,+k]));
 const isEspn=()=>S.source==='espn';
 const ck=id=>(isEspn()?'e':'')+id; // keep the two sources' caches apart
@@ -371,7 +376,7 @@ function profile(team,rows){
       x.n++;x.min+=pl.min;x.sot+=pl.sot;x.fc+=pl.fc;x.fw+=pl.fw;x.sh+=pl.sh||0;x.g+=pl.g||0;x.yc+=pl.yc||0;
       x.tsot+=r.f.sot||0;x.tsh+=r.f.shots||0;x.tg+=r.f.g||0;x.tyc+=r.f.yc||0;x.tf+=r.f.fouls||0;x.tfw+=r.a.fouls||0;}});
     for(const x of agg.values()){
-      if(x.n<Math.max(2,Math.ceil(rows.length*0.5))||x.pos==='G')continue;
+      if(x.n<1||x.games.length<2||x.pos==='G')continue; // squad players too (2+ appearances), so tipster bets on rotation players can be checked; markets stay limited to regulars or the confirmed XI
       x.regular=latest.has(x.id);x.avgMin=x.min/x.n;
       // shrink shares toward a small prior so 2-game samples don't explode
       x.s={sot:(x.sot+0.3)/(x.tsot+6),sh:(x.sh+0.8)/(x.tsh+16),g:(x.g+0.15)/(x.tg+2.5),yc:(x.yc+0.15)/(x.tyc+3),fc:(x.fc+0.5)/(x.tf+11),fw:(x.fw+0.5)/(x.tfw+11)};
