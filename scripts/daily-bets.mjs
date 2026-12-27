@@ -11,8 +11,8 @@ import { createRequire } from 'node:module';
 const OUT = process.argv[2] || 'out';
 const CHECK = process.argv.includes('--check');
 const FILE = path.join(OUT, 'ledger.json');
-const RULES = 3; // bump when the picking rules change: the day is topped up with new picks for events not yet started
-const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 12, MAX_PER_MATCH = 2, MAX_RACING = 3, MAX_PLACE = 6, MAX_WIN_ODDS = 6;
+const RULES = 4; // bump when the picking rules change: the day is topped up with new picks for events not yet started
+const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 12, MAX_PER_MATCH = 2, MAX_RACING = 3, MAX_PLACE = 6, MAX_WIN_ODDS = 6, MAX_NBA = 4;
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 const ledger = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : { stake: STAKE, started: null, days: {}, picks: [] };
@@ -57,7 +57,8 @@ await page.route(/raw\.githubusercontent\.com/, route => {
   fs.existsSync(f) ? route.fulfill({ status: 200, body: fs.readFileSync(f), headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } }) : route.fulfill({ status: 404, body: '' });
 });
 await page.route(/the-odds-api\.com/, route => route.abort());
-await page.addInitScript(() => localStorage.setItem('bl_settings', JSON.stringify({ source: 'espn', days: 1, players: true, book: 'bet365' })));
+// MO_KEY (a GitHub secret, optional): bet365 prices from MoviOdds for football, horse racing and the NBA
+await page.addInitScript((mo) => localStorage.setItem('bl_settings', JSON.stringify({ source: 'espn', days: 1, players: true, book: 'bet365', moKey: mo })), process.env.MO_KEY || '');
 await page.goto('http://localhost:8791/');
 await page.evaluate(() => loadFeed(true));
 
@@ -67,10 +68,14 @@ if (needSettle) {
   const res = await page.evaluate(async (open) => {
     const out = {};
     const fb = [...new Set(open.filter(p => p.sport === 'football').map(p => p.leg.eventId))];
+    for (const p of open.filter(p => p.sport === 'basketball')) {
+      try { const r = await nbaResult(p.leg.id); const st = nbaJudge(p.leg.mid, r); out[p.id] = { st: st || 'pending', score: r && r.done ? `${p.leg.away} ${r.as}-${r.hs} ${p.leg.home}` : null }; } catch (e) { }
+    }
     for (const id of fb) {
       try { const d = await matchDetail(id, true); if (d) liveInfo[id] = { ...d, t: d.ev.status?.type, o: actualOutcome(d.ev, d.st, d.ln), at: Date.now() }; } catch (e) { }
     }
     for (const p of open) {
+      if (p.sport === 'basketball') continue;
       const st = legState(p.leg);
       const li = p.leg.eventId && liveInfo[p.leg.eventId];
       out[p.id] = { st, score: li && li.t === 'finished' ? `${li.ev.homeScore?.current ?? ''}-${li.ev.awayScore?.current ?? ''}` : null };
@@ -93,7 +98,8 @@ if (needPick) {
   await page.waitForFunction(() => /^(Scanned|No fixtures|Scan failed)/.test(document.querySelector('#status').textContent), null, { timeout: 20 * 60e3 });
   const status = await page.textContent('#status');console.log('scan:', status);
   if (/Scan failed/.test(status)) throw new Error('scan failed: ' + status);
-  const picks = await page.evaluate(({ today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, STAKE }) => {
+  await page.evaluate(async () => { try { await nbaLoad(true); window.__nbaVal = nbaValue().map(({ g, m }) => ({ g: { id: g.id, ts: g.ts, home: g.home, away: g.away, ph: g.ph, pa: g.pa }, m })); } catch (e) { window.__nbaVal = []; } });
+  const picks = await page.evaluate(({ today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, MAX_NBA, STAKE }) => {
     const dayOf = ts => new Date(ts * 1000).toLocaleDateString('en-CA');
     const said = (h, fx) => {
       if (!h) return null;
@@ -134,19 +140,24 @@ if (needPick) {
       return {
         id: `${today}-r${win ? '' : 'p'}-${r.id}-${x.horse}`, day: today, sport: 'racing', ts: Date.parse(r.start) / 1000, league: r.course, match: `${r.time} ${r.course}`,
         bet: win ? `${x.horse} to win` : `${x.horse} to finish top ${N}`, odds: +odds.toFixed(2), stake: STAKE, status: 'pending',
-        book: q ? `bet365 (quoted by ${q.src})${win ? '' : `, top ${N} at 1/${Math.round(1 / r.terms.frac)} odds`}` : win ? 'Sporting Life morning price' : `Place part of each-way (1/${Math.round(1 / r.terms.frac)} odds, ${N} places)`,
+        book: q ? `bet365 (quoted by ${q.src})${win ? '' : `, top ${N} at 1/${Math.round(1 / r.terms.frac)} odds`}` : x.b365 ? (win ? 'bet365' : `bet365 each-way place part (1/${Math.round(1 / r.terms.frac)} odds, ${N} places)`) : win ? 'Sporting Life morning price' : `Place part of each-way (1/${Math.round(1 / r.terms.frac)} odds, ${N} places)`,
         why: [`BetLab ranks it #${x.rank} of ${r.order.length}`, ...x.why],
         leg: { kind: 'race', raceId: r.id, horse: x.horse, placeOnly: win ? null : N, label: win ? `${x.horse} to win` : `${x.horse} top ${N} finish`, match: `${r.time} ${r.course}`, ts: Date.parse(r.start) / 1000 },
       };
     };
     const winH = races.flatMap(r => r.order.filter(x => x.rating === 'A' && x.dec && x.dec <= MAX_WIN_ODDS).map(x => ({ r, x }))).sort((a, b) => b.x.edge - a.x.edge).slice(0, MAX_RACING);
     const topH = races.flatMap(r => r.order.filter(x => x.top && x.rating !== 'A' && x.placeDec >= 1.3).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
+    // NBA: BetLab's chance (model blended 40/60 with the price) beats the price by 4%+, odds 1.50 to 3.50, one bet a game, up to 4 a day
+    for (const { g, m } of (window.__nbaVal || []).filter(({ g, m }) => m.ok !== false && g.ts < Date.now() / 1000 + 20 * 3600 && m.edge >= 0.04 && m.odds >= 1.5 && m.odds <= 3.5).filter((x, i, a) => a.findIndex(y => y.g.id === x.g.id) === i).slice(0, MAX_NBA))
+      out.push({ id: `${today}-b-${g.id}-${m.id}`, day: today, sport: 'basketball', ts: g.ts, league: 'NBA', match: `${g.away} @ ${g.home}`, bet: m.label, odds: +m.odds.toFixed(2), book: m.book, stake: STAKE, status: 'pending',
+        why: [`BetLab gives it ${Math.round(m.p * 100)}%, the ${m.book} price says ${Math.round(100 / m.odds)}%`, `BetLab expects ${g.away} ${Math.round(g.pa)}-${Math.round(g.ph)} ${g.home}`],
+        leg: { kind: 'nba', id: g.id, mid: m.id, label: m.label, home: g.home, away: g.away, match: `${g.away} @ ${g.home}`, ts: g.ts } });
     for (const { r, x } of winH) out.push(rp(r, x, 'win'));
     for (const { r, x } of topH) out.push(rp(r, x, 'place'));
     return out;
-  }, { today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, STAKE });
+  }, { today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, MAX_NBA, STAKE });
   const pickedAt = new Date().toISOString();
-  const added = picks.filter(p => !ledger.picks.some(x => x.id === p.id || (x.day === today && x.match === p.match && x.bet === p.bet)));
+  const added = picks.filter(p => !ledger.picks.some(x => x.id === p.id || (x.day === today && x.match === p.match && x.bet === p.bet) || (p.sport === 'basketball' && x.leg?.kind === 'nba' && x.leg.id === p.leg.id)));
   for (const p of added) ledger.picks.push({ ...p, pickedAt, rules: RULES });
   ledger.days[today] = { ...(ledger.days[today] || {}), pickedAt: ledger.days[today]?.pickedAt || pickedAt, n: ledger.picks.filter(p => p.day === today).length, scan: status, rules: RULES };
   ledger.started = ledger.started || today;

@@ -17,7 +17,7 @@ async function loadFeed(force){
     try{
       const get=async f=>{const r=await fetch(dataBase()+f+'?t='+Math.floor(Date.now()/3e5),{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status+' '+f);return r.json()};
       const [t,r]=await Promise.all([get('tips.json'),get('racing.json')]);
-      feed.tips=t;feed.racing=r;feed.err=null;feed.at=Date.now();analyseRacing();
+      feed.tips=t;feed.racing=r;feed.err=null;feed.at=Date.now();analyseRacing();if(typeof moRefreshRacing==='function')moRefreshRacing();
     }catch(e){feed.err=String(e.message||e)}
     finally{feed.loading=null}
   })();
@@ -273,8 +273,9 @@ function analyseRacing(){
   if(!feed.racing)return;const backers=racingBackers();
   for(const r of feed.racing.races){
     const run=r.rides.filter(x=>x.status!=='NONRUNNER'&&x.horse);
-    const terms=placeTerms(r);r.terms=terms;
-    let tot=0;for(const x of run){x.dec=fracDec(x.odds);x.open=fracDec(x.hist?.[0])||x.dec;if(x.dec)tot+=1/x.dec}
+    const terms=r.b365terms||placeTerms(r);r.terms=terms;
+    // bet365's own price (MoviOdds) when there is one, else the Sporting Life price
+    let tot=0;for(const x of run){if(x.slOdds===undefined)x.slOdds=x.odds;x.odds=x.b365?(x.b365frac||x.b365.toFixed(2)):x.slOdds;x.book=x.b365?'bet365':'Sporting Life';x.dec=x.b365||fracDec(x.slOdds);x.open=fracDec(x.hist?.[0])||x.dec;if(x.dec)tot+=1/x.dec}
     const top=(r.verdictTop||[]).map(normHorse),verdict=norm(r.verdict||'');
     for(const x of run){
       const why=[],con=[];let s=0;x.q=x.dec&&tot?(1/x.dec)/tot:1/run.length;
@@ -419,7 +420,7 @@ async function loadLedger(){
 async function recLiveStates(open){
   const ids=[...new Set(open.filter(p=>p.sport==='football'&&p.ts<Date.now()/1000).map(p=>p.leg.eventId))];
   await Promise.all(ids.map(async id=>{try{const d=await matchDetail(id,true);if(d)liveInfo[id]={...d,t:d.ev.status?.type,o:actualOutcome(d.ev,d.st,d.ln),at:Date.now()}}catch(e){}}));
-  for(const p of open)recLive[p.id]=p.sport==='racing'?raceLegState(p.leg):legState(p.leg);
+  for(const p of open)recLive[p.id]=p.sport==='racing'?raceLegState(p.leg):p.sport==='basketball'?'pending':legState(p.leg);
 }
 function copyPick(id){const p=ledger.picks.find(x=>x.id===id);if(!p)return;
   if(bets.some(b=>b.copyOf===id)){toast('Already in My bets');return}
@@ -450,13 +451,13 @@ async function renderRecord(){
   if(todays.some(p=>!['won','lost','void'].includes(p.status)))recLiveStates(todays.filter(p=>!['won','lost','void'].includes(p.status))).then(()=>{if($('#s-record').classList.contains('on'))paint()});
   const st=p=>['won','lost','void'].includes(p.status)?p.status:recLive[p.id]&&recLive[p.id]!=='pending'?recLive[p.id]:'pending';
   const row=p=>`<tr><td class="small muted">${new Date(p.ts*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'})}</td>
-    <td>${p.sport==='racing'?'🐎 ':'⚽ '}<b>${esc(p.bet)}</b><div class="small muted">${esc(p.match)}${p.league&&p.sport==='football'?' · '+esc(p.league):''}${p.result?' · result '+esc(p.result):''}${p.pickedAt?' · picked '+new Date(p.pickedAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):''}</div>
+    <td>${p.sport==='racing'?'🐎 ':p.sport==='basketball'?'🏀 ':'⚽ '}<b>${esc(p.bet)}</b><div class="small muted">${esc(p.match)}${p.league&&p.sport==='football'?' · '+esc(p.league):''}${p.result?' · result '+esc(p.result):''}${p.pickedAt?' · picked '+new Date(p.pickedAt).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):''}</div>
       ${p.why?.length?`<div class="small" style="color:#9cc9ff">${esc(p.why.join(' · '))}</div>`:''}</td>
     <td class="n"><b>${odd(p.odds)}</b><div class="small muted">${esc(p.book||'')}</div></td><td class="n">${money(p.stake||5)}</td>
     <td>${pillOf(st(p))}</td><td class="n ${p.pl>0?'pos':p.pl<0?'neg':''}">${p.pl!=null?(p.pl>0?'+':'')+money(p.pl):p.status==='pending'?'<span class="muted small">returns '+money((p.stake||5)*p.odds)+'</span>':''}</td>
     <td>${p.status==='pending'&&p.ts>Date.now()/1000?`<button class="sm" onclick="copyPick('${esc(p.id).replace(/'/g,'')}')">Copy</button>`:''}</td></tr>`;
   const paint=()=>{el.innerHTML=`
-  <div class="chips" style="margin-bottom:12px">${[['all','All'],['football','Football'],['racing','Racing']].map(([k,n])=>`<span class="chip ${recF===k?'on':''}" onclick="recF='${k}';renderRecord()">${n}</span>`).join('')}
+  <div class="chips" style="margin-bottom:12px">${[['all','All'],['football','Football'],['racing','Racing'],['basketball','NBA']].map(([k,n])=>`<span class="chip ${recF===k?'on':''}" onclick="recF='${k}';renderRecord()">${n}</span>`).join('')}
     <span class="grow"></span><span class="small muted">Record updated ${ledger.updated?new Date(ledger.updated).toLocaleString():'-'}</span></div>
   <div class="kpis">
     <div class="kpi"><div class="l">Profit at £${stake} a bet</div><div class="v ${profit>=0?'pos':'neg'}">${profit>=0?'+':''}${money(profit)}</div></div>
@@ -480,6 +481,7 @@ async function renderRecord(){
     <li>Picked automatically every morning from 8am UK on GitHub, before kick-off, and saved with the time. A pick is never changed or deleted once made. Results are settled automatically from ESPN and Sporting Life.</li>
     <li><b>Football:</b> bets with a real bet365 price (quoted by freesupertips or Andy's Bet Club), BetLab's chance beating it by 1.5%+. From 28 December also results and goals lines at DraftKings prices (from ESPN's feed), which must beat the price by 4%+ at odds 1.40 to 4.00. Every football bet must have landed in 3+ of the last 5 games. Up to 12 a day, 2 per match.</li>
     <li><b>Racing:</b> up to 3 A-rated horses to win, now only at 5/1 or shorter (all 5 longer-priced win bets lost), and up to 6 "finish in the places" bets (the place part of each-way odds).</li>
+    <li><b>NBA:</b> up to 4 bets a day, one per game, where BetLab's chance beats the price by 4%+ at odds 1.50 to 3.50. bet365 prices from MoviOdds when BetLab has a key, else DraftKings.</li>
     <li>£${stake} on every bet. Profit is after stakes. If a price has moved by the time you bet, your own result will differ.</li>
     <li>Judge it after 100+ bets, not one weekend. A short run can look great or terrible by luck alone.</li></ul></div>`};
   paint();

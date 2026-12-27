@@ -41,6 +41,8 @@ jobs:
       - name: Pick and settle BetLab's bets
         if: steps.need.outputs.run == 'true'
         continue-on-error: true
+        env:
+          MO_KEY: ${{ secrets.MO_KEY }}
         run: node scripts/daily-bets.mjs out
       - name: Publish to the data branch
         run: |

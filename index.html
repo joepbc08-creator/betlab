@@ -240,17 +240,18 @@ details.howto{color:var(--mut);font-size:13px;margin:0 2px 12px}
   <div class="tab main" data-t="tipsters"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Tipsters</span></div>
   <div class="tab main" data-t="big"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Builders</span></div>
   <div class="tab" data-t="record"><span>BetLab's bets</span></div>
-  <div class="tab" data-t="racing"><span>Racing</span></div>
+  <div class="tab main" data-t="racing"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20l2-6 3-2 1-5 3-2 2 1 2 3-2 1-2-1-1 4 3 3v4"/><path d="M7 14l-3 1"/></svg><span>Racing</span></div>
+  <div class="tab main" data-t="nba"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3v18M5.6 5.6c3 3 3 9.8 0 12.8M18.4 5.6c-3 3-3 9.8 0 12.8"/></svg><span>NBA</span></div>
   <div class="tab" data-t="picks"><span>Model picks</span></div>
   <div class="tab" data-t="fixtures"><span>Fixtures</span></div>
   <div class="tab" data-t="live"><span>Live</span> <span class="badge" id="liveBadge" style="display:none">0</span></div>
-  <div class="tab main" data-t="bets"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>My bets</span></div>
+  <div class="tab" data-t="bets"><span>My bets</span></div>
   <div class="tab" data-t="settings"><span>Settings</span></div>
   <div class="tab main more" id="moreTab" onclick="toggleMore(event)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></div>
 </nav>
 <div id="moreSheet" onclick="if(event.target===this)toggleMore()"><div class="sheet"><div class="grab"></div>
   <div class="mi" data-go="record"><b>BetLab's bets</b><span>Its own daily £5 bets, win % and profit</span></div>
-  <div class="mi" data-go="racing"><b>Racing</b><span>Today's UK and Irish races, ranked</span></div>
+  <div class="mi" data-go="bets"><b>My bets</b><span>Bets you've tracked, updated live</span></div>
   <div class="mi" data-go="picks"><b>Model picks</b><span>Best value bets from the model</span></div>
   <div class="mi" data-go="fixtures"><b>Fixtures</b><span>Every match, stats and research</span></div>
   <div class="mi" data-go="live"><b>Live</b><span>Scores and your bets in play</span></div>
@@ -265,6 +266,7 @@ details.howto{color:var(--mut);font-size:13px;margin:0 2px 12px}
   <section id="s-tipsters"></section>
   <section id="s-big"></section>
   <section id="s-racing"></section>
+  <section id="s-nba"></section>
   <section id="s-fixtures"></section>
   <section id="s-live"></section>
   <section id="s-bets"></section>
@@ -289,7 +291,7 @@ const LEAGUES=[
 const LIDS=new Set(LEAGUES.map(l=>l.id));
 const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
 const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
-  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',afKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25,book:'bet365'};
+  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',afKey:'',moKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25,book:'bet365'};
 const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
   set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
 let S={...DEF,...store.get('settings',{})};
@@ -689,6 +691,7 @@ async function scan(){
     }));
     if(S.oddsKey){setStatus('Loading bookmaker prices…');await loadBookOdds(fixtures).catch(e=>console.warn(e))}
     if(typeof collectB365==='function'){setStatus('Reading bet365 prices…');await loadFeed().catch(()=>{});collectB365(fixtures)}
+    if(S.moKey&&typeof loadMoFootball==='function'){setStatus('Loading bet365 prices (MoviOdds)…');await loadMoFootball(fixtures).catch(e=>console.warn(e))}
     if(S.afKey&&typeof loadAfFootball==='function'){setStatus('Loading bet365 prices (API-Football)…');afFound=await loadAfFootball(fixtures).catch(e=>{console.warn(e);return 0})}
     setStatus('Simulating matches…');
     for(const fx of fixtures){if(fx.err||!fx.hp||!fx.ap||fx.hp.n<3||fx.ap.n<3){fx.err=fx.err||'Not enough recent match data';continue}
@@ -1210,14 +1213,20 @@ function renderSettings(){setTimeout(renderChips,0);
     ${f('unit','Your usual stake (£)','Used when you track a bet.')}
     ${f('days','Days ahead to look at','1 = today only, 3 = the next 3 days.','number','1')}
   </div></div>
-  <div class="card"><h3>Extra data (optional, free)</h3>
-    <div class="set"><label>API-Football key</label><input data-k="afKey" id="afKeyIn" type="text" value="${esc(S.afKey||'')}" placeholder="paste your key" autocomplete="off">
-      <div class="small muted">From dashboard.api-football.com. Kept only on this phone.</div>
-      <button class="sm" style="margin-top:6px" onclick="afTest()">Test key</button><div id="afOut" class="small" style="margin-top:6px"></div></div>
+  <div class="card"><h3>bet365 prices (free)</h3>
+    <div class="set"><label>MoviOdds key</label><input data-k="moKey" id="moKeyIn" type="text" value="${esc(S.moKey||'')}" placeholder="paste your key" autocomplete="off">
+      <div class="small muted">Free from moviodds.com (Get API key). Gives BetLab bet365's real prices for football results, goals and both teams to score, NBA games and horse racing. Kept only on this phone.</div>
+      <button class="sm" style="margin-top:6px" onclick="moTest()">Test key</button><div id="moOut" class="small" style="margin-top:6px"></div></div>
+  </div>
+  <div class="card"><h3>Other prices (optional, free)</h3>
     <div class="set"><label>The Odds API key</label><input data-k="oddsKey" type="text" value="${esc(S.oddsKey)}" placeholder="paste your key" autocomplete="off"><div class="small muted">From the-odds-api.com: prices from Sky Bet, Paddy Power, Betfair and more. ${typeof oddsQuota!=='undefined'&&oddsQuota?`${oddsQuota.left} requests left this month.`:'Kept only on this phone.'}</div></div>
   </div>
   <div class="btnrow" style="margin:0 0 14px"><button onclick="saveSettings()">Save</button></div>
   <details class="card adv"><summary><b>Advanced</b> <span class="small muted">· you can leave all of these alone</span></summary><div class="grid2" style="margin-top:12px">
+<div style="grid-column:1/-1">    <div class="set"><label>API-Football key</label><div class="small muted">Only if your account is active again.</div><input data-k="afKey" id="afKeyIn" type="text" value="${esc(S.afKey||'')}" placeholder="paste your key" autocomplete="off">
+      <div class="small muted">From dashboard.api-football.com. Kept only on this phone.</div>
+      <button class="sm" style="margin-top:6px" onclick="afTest()">Test key</button><div id="afOut" class="small" style="margin-top:6px"></div></div>
+</div>
     ${f('bankroll','Total betting money (£)','Only used to suggest a stake size on the bet slip.')}
     ${f('kelly','How bold the suggested stake is','0.25 = careful (normal). 1 = very bold. Lower = smaller suggested stakes.')}
     ${f('minEdge','How much better than the bookie a "value" bet must be','0.05 means BetLab must think the price is at least 5% too generous.')}
@@ -1257,8 +1266,10 @@ $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
-<script src="extras.js?v=4"></script>
-<script src="builder.js?v=4"></script>
-<script src="af.js?v=4"></script>
+<script src="extras.js?v=5"></script>
+<script src="builder.js?v=5"></script>
+<script src="af.js?v=5"></script>
+<script src="mo.js?v=5"></script>
+<script src="nba.js?v=5"></script>
 </body>
 </html>
