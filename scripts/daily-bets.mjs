@@ -11,8 +11,8 @@ import { createRequire } from 'node:module';
 const OUT = process.argv[2] || 'out';
 const CHECK = process.argv.includes('--check');
 const FILE = path.join(OUT, 'ledger.json');
-const RULES = 2; // bump when the picking rules change: the day is topped up with new picks for events not yet started
-const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 8, MAX_PER_MATCH = 2, MAX_RACING = 3;
+const RULES = 3; // bump when the picking rules change: the day is topped up with new picks for events not yet started
+const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 12, MAX_PER_MATCH = 2, MAX_RACING = 3, MAX_PLACE = 6, MAX_WIN_ODDS = 6;
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 const ledger = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : { stake: STAKE, started: null, days: {}, picks: [] };
@@ -93,7 +93,7 @@ if (needPick) {
   await page.waitForFunction(() => /^(Scanned|No fixtures|Scan failed)/.test(document.querySelector('#status').textContent), null, { timeout: 20 * 60e3 });
   const status = await page.textContent('#status');console.log('scan:', status);
   if (/Scan failed/.test(status)) throw new Error('scan failed: ' + status);
-  const picks = await page.evaluate(({ today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, STAKE }) => {
+  const picks = await page.evaluate(({ today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, STAKE }) => {
     const dayOf = ts => new Date(ts * 1000).toLocaleDateString('en-CA');
     const said = (h, fx) => {
       if (!h) return null;
@@ -106,12 +106,20 @@ if (needPick) {
     const vp = fixtures.filter(fx => fx.markets && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
       .flatMap(fx => fx.markets.filter(m => m.b365 && m.b365 >= 1.25 && m.b365 <= 6 && m.p * m.b365 - 1 >= 0.015 && (!m.h5 || m.h5.rate >= 0.6)).map(m => ({ fx, m: { ...m, odds: m.b365, book: 'bet365', edge: m.p * m.b365 - 1 } })))
       .sort((a, b) => (b.m.edge + 0.1 * (b.m.h5?.rate ?? 0.5)) - (a.m.edge + 0.1 * (a.m.h5?.rate ?? 0.5)));
+    // Rules 3: bet365 prices are rare, so results and goals lines priced by DraftKings (ESPN's feed) count too,
+    // with a stricter bar: 4%+ better than the price, odds 1.40 to 4.00, and landed in 3+ of the last 5.
+    const seenFx = new Set(vp.map(x => x.fx.id + x.m.fam));
+    const dk = fixtures.filter(fx => fx.markets && fx.odds && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
+      .flatMap(fx => fx.markets.filter(m => !m.b365 && fx.odds[m.id] && /^(RES|TOT\|g)\|/.test(m.id)).map(m => ({ fx, m: { ...m, odds: fx.odds[m.id], book: 'DraftKings (via ESPN)', edge: m.p * fx.odds[m.id] - 1 } })))
+      .filter(({ fx, m }) => m.odds >= 1.4 && m.odds <= 4 && m.edge >= 0.04 && (!m.h5 || m.h5.rate >= 0.6) && !seenFx.has(fx.id + m.fam))
+      .sort((a, b) => b.m.edge - a.m.edge);
+    vp.push(...dk);
     for (const { fx, m } of vp) {
       if (out.length >= MAX_FOOTBALL || (per[fx.id] = (per[fx.id] || 0) + 1) > MAX_PER_MATCH) continue;
       out.push({
         id: `${today}-f-${fx.id}-${m.id}`, day: today, sport: 'football', ts: fx.ts, league: fx.league, match: `${fx.home} v ${fx.away}`,
         bet: m.label, odds: m.odds, book: m.book, stake: STAKE, status: 'pending',
-        why: [said(m.h5, fx), `BetLab's model rates this bet better than the ${m.book} price`, m.b365src ? `Price quoted by ${m.b365src}` : null].filter(Boolean),
+        why: [said(m.h5, fx), `BetLab gives it ${Math.round(m.p * 100)}%, the ${m.book} price says ${Math.round(100 / m.odds)}%`, m.b365src ? `Price quoted by ${m.b365src}` : null].filter(Boolean),
         leg: { eventId: fx.id, mid: m.id, label: m.label, names: { home: fx.home, away: fx.away }, match: `${fx.home} v ${fx.away}`, ts: fx.ts },
       });
     }
@@ -131,12 +139,12 @@ if (needPick) {
         leg: { kind: 'race', raceId: r.id, horse: x.horse, placeOnly: win ? null : N, label: win ? `${x.horse} to win` : `${x.horse} top ${N} finish`, match: `${r.time} ${r.course}`, ts: Date.parse(r.start) / 1000 },
       };
     };
-    const winH = races.flatMap(r => r.order.filter(x => x.rating === 'A' && x.dec && x.dec <= 21).map(x => ({ r, x }))).sort((a, b) => b.x.edge - a.x.edge).slice(0, MAX_RACING);
-    const topH = races.flatMap(r => r.order.filter(x => x.top && x.rating !== 'A' && x.placeDec >= 1.3).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_RACING);
+    const winH = races.flatMap(r => r.order.filter(x => x.rating === 'A' && x.dec && x.dec <= MAX_WIN_ODDS).map(x => ({ r, x }))).sort((a, b) => b.x.edge - a.x.edge).slice(0, MAX_RACING);
+    const topH = races.flatMap(r => r.order.filter(x => x.top && x.rating !== 'A' && x.placeDec >= 1.3).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
     for (const { r, x } of winH) out.push(rp(r, x, 'win'));
     for (const { r, x } of topH) out.push(rp(r, x, 'place'));
     return out;
-  }, { today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, STAKE });
+  }, { today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, STAKE });
   const pickedAt = new Date().toISOString();
   const added = picks.filter(p => !ledger.picks.some(x => x.id === p.id || (x.day === today && x.match === p.match && x.bet === p.bet)));
   for (const p of added) ledger.picks.push({ ...p, pickedAt, rules: RULES });

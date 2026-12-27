@@ -191,6 +191,39 @@ nav .tab.on{background:var(--panel2);color:var(--acc)}
   aside .card{border-radius:22px!important}
   .card{border-radius:20px;padding:15px}
 }
+
+/* ===== boxes per match, builders ===== */
+.seg{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px;margin-bottom:12px}
+.seg span{flex:1;text-align:center;padding:9px 6px;border-radius:999px;font-weight:700;font-size:14px;color:var(--mut);cursor:pointer}
+.seg span.on{background:var(--acc);color:#0b0f02}
+.lrow .lrb{display:flex;align-items:center;gap:10px;text-align:right}.addb{width:38px;height:38px;padding:0!important;font-size:18px}
+.dbox .mtop,.mbox .mtop{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em;font-weight:600}
+.dbox .mteams,.mbox .mteams{font-size:19px;font-weight:800;letter-spacing:-.02em;margin:4px 0 10px}
+.mbox.tap{cursor:pointer}.mbox.tap:active{background:var(--panel2)}.tapx{cursor:pointer;color:var(--acc);text-transform:none;font-size:14px}
+.mgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:10px}.mgrid .card{margin:0}
+.pricebar{display:flex;align-items:center;gap:10px;background:var(--panel2);border-radius:16px;padding:12px 14px}
+.pricebar>div:first-child{flex:1}
+.pbig{font-size:30px;font-weight:800;letter-spacing:-.03em;color:var(--acc);line-height:1.05}
+.pstat{text-align:center;min-width:64px}.pstat b{display:block;font-size:16px}.pstat span{font-size:11px;color:var(--mut)}
+details.legs{margin-top:10px}details.legs>summary,details.howto>summary{cursor:pointer;font-weight:700;color:var(--acc);list-style:none;padding:4px 2px}
+details.howto{color:var(--mut);font-size:13px;margin:0 2px 12px}
+.lrow{display:flex;gap:10px;padding:9px 2px;border-top:1px solid var(--line)}.lrow .ll{flex:1}.lrow .lr{text-align:right;white-space:nowrap}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.btnrow button{flex:1 1 auto}
+.warn{color:var(--warn)}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;margin-bottom:4px;scrollbar-width:none}.cats::-webkit-scrollbar{display:none}.cats .chip{flex:none}
+.card.mk{padding:12px 12px 6px}.mkh{font-weight:800;font-size:15px;margin:0 4px 6px}
+.opt{display:flex;align-items:center;gap:10px;padding:10px;border-radius:14px;cursor:pointer;margin-bottom:6px;background:var(--panel2);border:1px solid transparent}
+.opt.on{border-color:var(--acc);background:#232b12}.opt .ol{flex:1}.opt .oo{font-weight:800;white-space:nowrap;font-size:15px}
+.opt.on .oo{color:var(--acc)}
+.ownbar{position:fixed;left:50%;transform:translateX(-50%);width:min(640px,calc(100% - 20px));bottom:14px;z-index:28;background:#1d211cf5;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #343a32;border-radius:22px;padding:12px 14px;box-shadow:0 10px 40px #000a}
+.ownbar .obtop{display:flex;justify-content:space-between;align-items:center}.ownbar .pbig{font-size:26px}
+.empty-state{text-align:center;padding:28px 18px}.empty-state .big-ic{font-size:40px}.empty-state button{margin-top:12px}
+.dbox .mteams{font-size:17px;margin-bottom:6px}
+@media (max-width:700px){.ownbar{bottom:calc(84px + env(safe-area-inset-bottom))}}
+.set{margin-bottom:12px}.set label{font-weight:700;display:block;margin-bottom:4px}details.adv>summary{cursor:pointer;list-style:none}
+.dbox{background:var(--panel2);border-radius:16px;padding:12px;margin-bottom:10px}.dbox .lrow:first-of-type{border-top:0}
+.st{font-size:10.5px;font-weight:800;padding:2px 7px;border-radius:999px;background:#2a2e29;color:var(--mut)}.st.won{background:#25361a;color:var(--win)}.st.lost{background:#3a1f1b;color:var(--lose)}.st.wait{background:#2a3313;color:var(--acc)}
+.golinks{padding:6px}.golinks .mi{display:flex;flex-direction:column;padding:12px;border-radius:16px;cursor:pointer}.golinks .mi:active{background:var(--panel2)}.golinks .mi span{font-size:13px;color:var(--mut)}
 </style>
 </head>
 <body>
@@ -731,39 +764,55 @@ function jointProb(fx,ids){
    appearances) AND be likely in this match against this opponent. Legs are added one at a time, each time taking the
    leg that keeps the builder's simulated chance highest, so legs that tend to land together are preferred. */
 const l5rate=h=>!h?null:h.p?(h.p[1]>=4?h.p[0]/h.p[1]:null):(['h','a'].filter(k=>h[k]).every(k=>h[k][1]>=4)?h.min:null);
-const BUILDER_CUT=0.8; // bet365 builders usually pay about 20% less than the same legs as separate bets
+const BUILDER_CUT=0.8; // kept for the slip's separate-bets comparison
+// bet365 prices a builder on how likely ALL legs are to land together (correlation included) and keeps a margin.
+// Checked against real bet365 builder prices: a builder that lands about 1 in 5 pays about 4/1, so price ≈ 0.8 ÷ chance.
+const B365_BUILDER_MARGIN=0.8;
+const b365BuilderPrice=joint=>joint>0?B365_BUILDER_MARGIN/joint:null; // decimal odds
+let bigSeed={}; // per match: bumped by "different legs" to build another version
 const legPrice=m=>m.b365||(1/m.pm)*0.95;
 // Builds up to a target price (e.g. 45/1) while keeping the chance of the whole builder as high as possible.
 function bigBuilder(fx,target){
-  fx._big=fx._big||{};if(fx._big[target])return fx._big[target];
-  let b=bigBuild(fx,target,0.8);
-  if(!b.reached){const w=bigBuild(fx,target,0.6);if(w.reached||w.est>b.est)b=w;} // fall back to 3-of-5 legs only when needed
-  return fx._big[target]=b;
+  const key=target+'|'+(bigSeed[fx.id]||0);fx._big=fx._big||{};if(fx._big[key])return fx._big[key];
+  let b=bigBuild(fx,target,0.8,bigSeed[fx.id]||0);
+  if(!b.reached){const w=bigBuild(fx,target,0.6,bigSeed[fx.id]||0);if(w.reached||w.est>b.est)b=w;} // fall back to 3-of-5 legs only when needed
+  return fx._big[key]=b;
 }
-function bigBuild(fx,target,minL5){
-  // only bets bet365 lists in its builder: result, BTTS, goals/corners/cards over-unders (match and team),
-  // Most shots/SoT/corners/cards, and player props. bet365 has no team or match totals for fouls, shots or saves.
-  const onB365=id=>/^(RES|BTTS)\|/.test(id)||/^PL\|/.test(id)||/^MOST\|(sot|shots|corners|yc)\|[ha]$/.test(id)
-    ||/^TOT\|(g|corners|yc)\|/.test(id)||/^TEAM\|[ha]\|(g|corners|yc)\|/.test(id);
-  const pool=fx.markets.filter(m=>{const r=l5rate(m.h5);return r!=null&&r>=minL5&&m.pm>=0.5&&m.pm<=0.9&&onB365(m.id)
+// The legs bet365 lists in its builder: result, BTTS, goals/corners/cards over-unders (match and team),
+// Most shots/SoT/corners/cards, and player props. bet365 has no team or match totals for fouls, shots or saves.
+const onB365=id=>/^(RES|BTTS|DC)\|/.test(id)||/^PL\|/.test(id)||/^MOST\|(sot|shots|corners|yc)\|[ha]$/.test(id)
+  ||/^TOT\|(g|corners|yc)\|/.test(id)||/^TEAM\|[ha]\|(g|corners|yc)\|/.test(id);
+// a small fixed pseudo-random number per (seed, market), so each "different legs" tap gives a stable new version
+const jit=(seed,id)=>{if(!seed)return 0;let h=seed*2654435761>>>0;for(const c of id)h=Math.imul(h^c.charCodeAt(0),16777619)>>>0;return (h%1000)/1000};
+function bigBuild(fx,target,minL5,seed=0){
+  const pool=fx.markets.filter(m=>{const r=l5rate(m.h5);return r!=null&&r>=minL5&&m.pm>=0.5&&m.pm<=0.92&&onB365(m.id)
     &&!/\|[OU]\|0\.5$/.test(m.id)});
   const isLine=m=>/^(TOT|TEAM)\|/.test(m.id),lineStat=m=>{const q=m.id.split('|'),st=q[0]==='TOT'?q[1]:q[2];return st==='fw'?'fouls':st};
   const N=Math.min(6000,fx.sims.length),arr=new Map(pool.map(m=>[m.id,legSimArray({...fx,sims:fx.sims.slice(0,N)},m)]));
-  let cur=new Float32Array(N).fill(1),legs=[],j0=1,price=1;
-  while(price*BUILDER_CUT-1<target&&legs.length<20){let best=null;
-    for(const m of pool){if(legs.some(l=>l.fam===m.fam||(l.player&&m.player&&l.pid===m.pid)))continue;
-      if(m.player&&legs.filter(l=>l.player).length>=15)continue; // keep a mix of team and player legs
+  const goal=B365_BUILDER_MARGIN/(target+1); // the chance at which bet365 would pay the target price
+  let cur=new Float32Array(N).fill(1),legs=[],j0=1;const banned=new Set();
+  const want=4+Math.round(Math.log10(target+1)*2),step=Math.log(goal)/want;
+  // a new version leaves out a few of the strongest legs of the earlier versions
+  if(seed){const prev=bigBuild(fx,target,minL5,seed-1);prev.legs.forEach((l,i)=>{if((i+seed)%3===0)banned.add(l.id)})}
+  while(j0>goal&&legs.length<20){let best=null;
+    for(const m of pool){if(banned.has(m.id)||legs.some(l=>l.fam===m.fam||(l.player&&m.player&&l.pid===m.pid)))continue;
+      if(m.player&&legs.filter(l=>l.player).length>=12)continue; // keep a mix of team and player legs
       if(isLine(m)&&legs.some(l=>isLine(l)&&lineStat(l)===lineStat(m)))continue; // one over/under line per stat
-      if(legs.filter(l=>theme(l).replace('pl:','')===theme(m).replace('pl:','')).length>=Math.max(5,Math.ceil((legs.length+1)*0.6)))continue; // no more than about half from one area
+      if(legs.filter(l=>theme(l).replace('pl:','')===theme(m).replace('pl:','')).length>=Math.max(4,Math.ceil((legs.length+1)*0.5)))continue;
       const a=arr.get(m.id);let s=0;for(let i=0;i<N;i++)s+=cur[i]*a[i];const j=s/N;if(j<=0)continue;
-      const lp=legPrice(m),done=price*lp*BUILDER_CUT-1>=target;
-      // chance given up per unit of price added; on the final leg, simply the highest chance that reaches the target
-      const cost=done?-j:Math.log(j0/j)/Math.log(lp)/(1+0.15*l5rate(m.h5));
-      const key=done?[1,cost]:[0,cost];
-      if(!best||key[0]>best.key[0]||(key[0]===best.key[0]&&key[1]<best.key[1]))best={m,key,j,lp}}
-    if(!best)break;legs.push(best.m);j0=best.j;price*=best.lp;const a=arr.get(best.m.id);for(let i=0;i<N;i++)cur[i]*=a[i]}
-  return {legs,joint:j0,sep:price,est:price*BUILDER_CUT,reached:price*BUILDER_CUT-1>=target,weak:legs.filter(l=>l5rate(l.h5)<0.8).length};
+      const cut=j/j0;if(cut>0.93)continue; // a leg that the others already make near-certain adds nothing to bet365's price
+      const done=j<=goal;
+      // prefer legs that hit often in the last 5 and give up little chance; on the last leg, land as close above the goal as possible
+      // aim for a sensible number of legs (about 5 for 4/1, 7 for 45/1): each leg should cut the chance by a similar step
+      const r=l5rate(m.h5)||0.6,score=done?j:-Math.abs(Math.log(cut)-step)+0.25*(r-0.8)+0.12*jit(seed,m.id);
+      const k=done?[1,score]:[0,score];
+      if(!best||k[0]>best.k[0]||(k[0]===best.k[0]&&k[1]>best.k[1]))best={m,k,j}}
+    if(!best)break;legs.push(best.m);j0=best.j;const a=arr.get(best.m.id);for(let i=0;i<N;i++)cur[i]*=a[i]}
+  const est=b365BuilderPrice(j0);
+  return {legs,joint:j0,est,reached:j0<=goal*1.15&&legs.length>=3,weak:legs.filter(l=>l5rate(l.h5)<0.8).length};
 }
+function bigAgain(fxId){bigSeed[fxId]=(bigSeed[fxId]||0)+1;const fx=fixtures.find(f=>f.id===fxId);if(fx)fx._big={};renderBigBuilders();
+  setTimeout(()=>{const d=document.getElementById('big-'+fxId);if(d){d.open=true;d.scrollIntoView({block:'start'})}},0)}
 // Fixture difficulty: how much of this stat the match is projected to produce, compared with the team's usual amount.
 let _noteFx=null;
 function legNote(m,fx){fx=fx||_noteFx;if(!fx?.P)return'';const P=fx.P,p=m.id.split('|');
@@ -782,26 +831,7 @@ function legNote(m,fx){fx=fx||_noteFx;if(!fx?.P)return'';const P=fx.P,p=m.id.spl
   return r>=0.08?`<span class="pos">easier: ${txt}</span>`:r<=-0.08?`<span class="neg">tougher: ${txt}</span>`:'<span class="muted">normal for this opponent</span>';
 }
 let bigT=45,bigLeague=17;
-function renderBigBuilders(){
-  const el=$('#s-big');
-  if(!fixtures.length){el.innerHTML=`<div class="card">Scan fixtures first (button at the top). Big builders are built from each match's simulations.</div>`;return}
-  const list=fixtures.filter(f=>f.markets&&dayOK(f.ts)&&f.ts>Date.now()/1000-60&&(!bigLeague||f.lid===bigLeague)).sort((a,b)=>a.ts-b.ts);
-  el.innerHTML=`${filterBar()}
-  <div class="chips" style="margin-bottom:12px">${[[17,'Premier League'],[0,'All leagues']].map(([k,n])=>`<span class="chip ${bigLeague===k?'on':''}" onclick="bigLeague=${k};renderBigBuilders()">${n}</span>`).join('')}
-    <span class="grow"></span><span class="small muted">Minimum price:</span>${[20,45,100].map(n=>`<span class="chip ${bigT===n?'on':''}" onclick="bigT=${n};renderBigBuilders()">${n}/1</span>`).join('')}</div>
-  <details class="small muted" style="margin:-4px 0 12px"><summary style="cursor:pointer">How these work (tap a match to see its legs)</summary>Only bets you can add in bet365's Bet Builder: result, both teams to score, goals, corners and cards lines, Most shots / shots on target / corners / cards, and player shots, shots on target, fouls, cards and scorers. Player bets are under the Players, Shots and Cards/Fouls tabs on the match page.</details>
-  ${list.length?list.map(fx=>{const b=bigBuilder(fx,bigT);if(b.legs.length<3||!b.reached)return `<div class="card"><b>${esc(fx.home)} v ${esc(fx.away)}</b> <span class="muted small">${fmtTime(fx.ts)}</span><div class="muted small">Not enough bet365 builder legs that landed 3+ of the last 5 to reach ${bigT}/1 here.</div></div>`;
-    return `<details class="card bigrow"><summary><div style="display:flex;gap:8px;align-items:center">
-      <div style="flex:1;min-width:0"><b>${esc(fx.home)} v ${esc(fx.away)}</b><div class="small muted">${fmtTime(fx.ts)} · ${b.legs.length} legs · lands about 1 in ${Math.max(1,Math.round(1/b.joint))}${fx.xi?' · XI out':''}</div></div>
-      <b style="white-space:nowrap">${Math.round(b.est-1)}/1</b><button class="sm" onclick="event.preventDefault();addBig(${fx.id})">Add</button></div></summary>
-      <div class="scroll"><table style="margin-top:8px"><tr><th>Leg</th><th class="n">Last 5</th><th class="n">This match</th><th>Fixture</th></tr>
-      ${b.legs.map(m=>`<tr><td>${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}</td><td class="n">${h5HTML(m.h5,fx)}</td><td class="n">${pct(m.pm)}</td><td class="small">${legNote(m,fx)}</td></tr>`).join('')}</table></div>
-      <div class="small" style="margin-top:8px">${b.legs.length} legs · estimated bet365 price <b>about ${Math.round(b.est-1)}/1</b> (the legs pay ${Math.round(b.sep-1)}/1 as separate bets; builders usually pay about 20% less)${b.weak?` · <span style="color:var(--warn,#e0a030)">${b.weak} leg${b.weak>1?"s":""} only landed 3 of the last 5 (needed to reach ${bigT}/1)</span>`:""} ·
-        lands in about <b>1 in ${Math.max(1,Math.round(1/b.joint))}</b> simulations of this match (${pct(b.joint)}) · fair price ${Math.round(1/b.joint-1)}/1.
-        ${b.est*b.joint>=1.05?'<b class="pos">Value if bet365 offers about this price.</b>':`<span class="muted">Worth it at ${Math.round(1.05/b.joint-1)}/1 or more.</span>`}</div></div></details>`}).join('')
-  :'<div class="card muted">No matches for this filter.</div>'}
-`;
-}
+// renderBigBuilders lives in builder.js
 function addBig(fxId){const fx=fixtures.find(f=>f.id===fxId);const b=fx&&bigBuilder(fx,bigT);if(!b)return;
   slip=slip.filter(l=>l.eventId!==fxId);for(const m of b.legs)slip.push({eventId:fxId,mid:m.id,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts,odds:null,p:m.p});
   store.set('slip',slip);renderSlip();toast(`${b.legs.length} legs added to the slip`)}
@@ -1171,32 +1201,38 @@ function legProgress(l){ // show current count vs line for live stat legs
   return v==null?'':` <span class="tag">${v} / ${line}</span>`;
 }
 function renderSettings(){setTimeout(renderChips,0);
-  const el=$('#s-settings');const f=(k,l,t='number',step='any')=>`<div><label>${l}</label><input data-k="${k}" type="${t}" step="${step}" value="${esc(S[k])}"></div>`;
-  el.innerHTML=`<div class="card"><h3>Leagues to scan</h3><div class="chips" id="leagueChips2"></div></div><div class="card"><h3>Settings</h3><div class="grid2">
-    ${f('bankroll','Bankroll (£)')}${f('unit','Default stake / unit (£)')}
-    ${f('kelly','Kelly fraction (0.25 = quarter Kelly, safer)')}${f('minEdge','Minimum edge for value picks (0.05 = 5%)')}
-    ${f('trust','Model trust vs bookmaker on priced markets (0–1)')}${f('maxOdds','Max odds for value singles')}
-    ${f('formN','Recent matches per team')}${f('days','Days ahead to scan')}
-    ${f('sims','Simulations per match')}${f('refresh','Live refresh (seconds)')}
-    <div><label>Player props (extra requests for lineups)</label><select data-k="players"><option value="true" ${S.players?'selected':''}>On</option><option value="false" ${!S.players?'selected':''}>Off</option></select></div>
-    <div><label>Data source</label><select data-k="source"><option value="espn" ${S.source==='espn'?'selected':''}>ESPN (works on any device)</option><option value="sofascore" ${S.source==='sofascore'?'selected':''}>SofaScore (needs node server.js on your computer)</option></select></div>
-    ${f('apiBase','SofaScore API base URL','text')}
-    <div><label>The Odds API key (free at the-odds-api.com): bookmaker prices from Sky Bet, Paddy Power, Betfair and more</label><input data-k="oddsKey" type="text" value="${esc(S.oddsKey)}" placeholder="paste your key" autocomplete="off"><div class="small muted">${typeof oddsQuota!=='undefined'&&oddsQuota?`${oddsQuota.left} requests left this month`:'Kept only in this browser. Each scan uses about 2 requests per league.'}</div></div>
-    <div><label>API-Football key (free at dashboard.api-football.com): xG, more leagues, bookmaker odds</label><input data-k="afKey" id="afKeyIn" type="text" value="${esc(S.afKey||'')}" placeholder="paste your key" autocomplete="off">
-      <div class="small muted">Kept only in this browser. Free plan: 100 requests a day.</div>
+  const el=$('#s-settings');
+  const f=(k,l,help,t='number',step='any')=>`<div class="set"><label>${l}</label><input data-k="${k}" type="${t}" step="${step}" value="${esc(S[k]??'')}" autocomplete="off">${help?`<div class="small muted">${help}</div>`:''}</div>`;
+  el.innerHTML=`<div class="card"><h3>Leagues to scan</h3><div class="small muted" style="margin-bottom:8px">Tap to turn a league on or off. Fewer leagues = faster scan.</div><div class="chips" id="leagueChips2"></div></div>
+  <div class="card"><h3>The basics</h3><div class="grid2">
+    ${f('unit','Your usual stake (£)','Used when you track a bet.')}
+    ${f('days','Days ahead to look at','1 = today only, 3 = the next 3 days.','number','1')}
+  </div></div>
+  <div class="card"><h3>Extra data (optional, free)</h3>
+    <div class="set"><label>API-Football key</label><input data-k="afKey" id="afKeyIn" type="text" value="${esc(S.afKey||'')}" placeholder="paste your key" autocomplete="off">
+      <div class="small muted">From dashboard.api-football.com. Kept only on this phone.</div>
       <button class="sm" style="margin-top:6px" onclick="afTest()">Test key</button><div id="afOut" class="small" style="margin-top:6px"></div></div>
-    <div><label>Prices to compare against</label><select data-k="book"><option value="bet365" ${S.book==='bet365'?'selected':''}>bet365 only</option><option value="best" ${S.book!=='bet365'?'selected':''}>Best price from any bookmaker</option></select><div class="small muted">bet365 has no public price feed. BetLab reads the bet365 prices quoted by freesupertips and Andy's Bet Club.</div></div>
-    ${f('dataBase','Tips and racing feed URL (leave empty for the default)','text')}
-  </div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="saveSettings()">Save</button>
-  <button class="ghost" onclick="exportBets()">Export bets</button><button class="ghost" onclick="$('#imp').click()">Import bets</button>
+    <div class="set"><label>The Odds API key</label><input data-k="oddsKey" type="text" value="${esc(S.oddsKey)}" placeholder="paste your key" autocomplete="off"><div class="small muted">From the-odds-api.com: prices from Sky Bet, Paddy Power, Betfair and more. ${typeof oddsQuota!=='undefined'&&oddsQuota?`${oddsQuota.left} requests left this month.`:'Kept only on this phone.'}</div></div>
+  </div>
+  <div class="btnrow" style="margin:0 0 14px"><button onclick="saveSettings()">Save</button></div>
+  <details class="card adv"><summary><b>Advanced</b> <span class="small muted">· you can leave all of these alone</span></summary><div class="grid2" style="margin-top:12px">
+    ${f('bankroll','Total betting money (£)','Only used to suggest a stake size on the bet slip.')}
+    ${f('kelly','How bold the suggested stake is','0.25 = careful (normal). 1 = very bold. Lower = smaller suggested stakes.')}
+    ${f('minEdge','How much better than the bookie a "value" bet must be','0.05 means BetLab must think the price is at least 5% too generous.')}
+    ${f('trust','How much to trust BetLab over the bookie\'s price','0 = copy the bookie, 1 = only BetLab. 0.35 is normal.')}
+    ${f('maxOdds','Highest odds for Model picks','Bets above this price are hidden in Model picks.')}
+    ${f('formN','Past games per team to look at','More = steadier, fewer = more weight on current form.','number','1')}
+    ${f('sims','Simulations per match','More = more accurate but slower. 10000 is plenty.','number','1000')}
+    ${f('refresh','Live scores refresh (seconds)','')}
+    <div class="set"><label>Player bets</label><select data-k="players"><option value="true" ${S.players?'selected':''}>On</option><option value="false" ${!S.players?'selected':''}>Off</option></select><div class="small muted">Shots, scorers, fouls and cards for players. Off makes the scan quicker.</div></div>
+    <div class="set"><label>Prices to compare against</label><select data-k="book"><option value="bet365" ${S.book==='bet365'?'selected':''}>bet365 only</option><option value="best" ${S.book!=='bet365'?'selected':''}>Best price from any bookie</option></select></div>
+    <div class="set"><label>Where the stats come from</label><select data-k="source"><option value="espn" ${S.source==='espn'?'selected':''}>ESPN (works on any phone)</option><option value="sofascore" ${S.source==='sofascore'?'selected':''}>SofaScore (needs a computer server)</option></select></div>
+    ${f('apiBase','SofaScore server address','Only for the SofaScore option.','text')}
+    ${f('dataBase','Tips feed address','Leave empty.','text')}
+  </div>
+  <div class="btnrow"><button onclick="saveSettings()">Save</button><button class="ghost" onclick="exportBets()">Back up my bets</button><button class="ghost" onclick="$('#imp').click()">Restore bets</button>
   <input id="imp" type="file" accept=".json" style="display:none" onchange="importBets(this)">
-  <button class="ghost" onclick="clearCache()">Clear stats cache (${Object.keys(evCache).length} matches)</button></div></div>
-  <div class="card small muted"><h3>How to use this profitably</h3>
-  <ul><li><b>Value only.</b> A bet is good only if the bookmaker's odds are higher than the fair odds. A 90% leg at 1.05 still loses money.</li>
-  <li><b>Shop around.</b> Prop and builder prices vary a lot between bookmakers. The "bet at" price is your minimum.</li>
-  <li><b>Stake small and flat, or use quarter Kelly.</b> Even a +5% edge has long losing runs. Judge the model over 200+ bets, not one weekend.</li>
-  <li><b>Paper-trade first.</b> Use "Track all as 1u paper bets" for a few weeks and check the Model ROI before you stake real money.</li>
-  <li><b>Check team news.</b> The model doesn't know about injuries, rotation or a manager change. Lineups (shown as XI CONFIRMED) appear about 1 hour before kick-off. Rescan then for the most accurate player props.</li></ul></div>`;
+  <button class="ghost" onclick="clearCache()">Clear saved stats (${Object.keys(evCache).length} matches)</button></div></details>`;
 }
 function saveSettings(){document.querySelectorAll('#s-settings [data-k]').forEach(i=>{const k=i.dataset.k;let v=i.value;
   if(k==='players')v=v==='true';else if(typeof DEF[k]==='number')v=+v;S[k]=v});store.set('settings',S);toast('Saved. Rescan to apply model changes.');restartTimer()}
@@ -1219,6 +1255,7 @@ $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
-<script src="extras.js"></script>
+<script src="extras.js?v=3"></script>
+<script src="builder.js?v=3"></script>
 </body>
 </html>

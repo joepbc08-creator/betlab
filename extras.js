@@ -478,8 +478,8 @@ async function renderRecord(){
   <div class="card"><h3>All bets</h3>${all.length?`<div class="scroll"><table><tr><th>Time</th><th>Bet</th><th class="n">Odds</th><th class="n">Stake</th><th>Status</th><th class="n">Profit</th><th></th></tr>${all.slice().reverse().map(row).join('')}</table></div>`:'<div class="muted">No bets yet.</div>'}</div>
   <div class="card small muted"><h3>How BetLab picks its own bets</h3><ul>
     <li>Picked automatically every morning from 8am UK on GitHub, before kick-off, and saved with the time. A pick is never changed or deleted once made. Results are settled automatically from ESPN and Sporting Life.</li>
-    <li><b>Football:</b> only bets with a real bet365 price (as quoted by freesupertips or Andy's Bet Club). BetLab's model must rate the bet better than that price, and it must have landed in at least 3 of the last 5 games (each team, or the player). Odds 1.30 to 6.00, at most 6 a day and 2 per match.</li>
-    <li><b>Racing:</b> up to 3 A-rated horses a day, win only, at the Sporting Life morning price (up to 20/1).</li>
+    <li><b>Football:</b> bets with a real bet365 price (quoted by freesupertips or Andy's Bet Club), BetLab's chance beating it by 1.5%+. From 28 December also results and goals lines at DraftKings prices (from ESPN's feed), which must beat the price by 4%+ at odds 1.40 to 4.00. Every football bet must have landed in 3+ of the last 5 games. Up to 12 a day, 2 per match.</li>
+    <li><b>Racing:</b> up to 3 A-rated horses to win, now only at 5/1 or shorter (all 5 longer-priced win bets lost), and up to 6 "finish in the places" bets (the place part of each-way odds).</li>
     <li>£${stake} on every bet. Profit is after stakes. If a price has moved by the time you bet, your own result will differ.</li>
     <li>Judge it after 100+ bets, not one weekend. A short run can look great or terrible by luck alone.</li></ul></div>`};
   paint();
@@ -487,6 +487,7 @@ async function renderRecord(){
 
 /* ============================== DAILY PICKS PAGE ============================== */
 let dailyShowLong=false;
+let recOff=0;
 async function renderDaily(){
   const el=$('#s-daily');
   if(!feed.tips&&!feed.err){el.innerHTML='<div class="card">Loading today\'s tips and racecards…</div>';await loadFeed();}
@@ -501,26 +502,25 @@ async function renderDaily(){
   const rts=r=>Date.parse(r.start)/1000;
   const horses=(feed.racing?.races||[]).filter(r=>!r.done&&Date.parse(r.start)>Date.now()&&dayOK(rts(r))).flatMap(r=>r.order.filter(x=>x.rating==='A'||x.rating==='B'||x.ew||x.top).map(x=>({r,x})))
     .sort((a,b)=>(a.x.rating||'Z').localeCompare(b.x.rating||'Z')||b.x.edge-a.x.edge).slice(0,10).sort(byTime(x=>rts(x.r),x=>x.x.edge));
-  const top=[...vp.slice(0,3).map(v=>({ts:v.fx.ts,kind:'Model value',p:v.m.p,title:v.m.label,sub:`${v.fx.home} v ${v.fx.away} · ${fmtTime(v.fx.ts)}`,odds:v.m.odds,book:v.m.book,why:`Model ${pct(v.m.p)} vs bookmaker ${pct(1/v.m.odds)} (+${(v.m.edge*100).toFixed(0)}% value)`})),
-    ...shown.map(x=>x.t).filter(t=>t.full&&t.edge>0).sort((a,b)=>b.edge-a.edge).slice(0,3).map(t=>({ts:tts(t),kind:t.src,p:t.p,title:t.title,sub:t.legs.map(l=>l.selection).join(' + '),odds:t.odds,book:t.bookie,why:`Tipster pick the model agrees with (+${(t.edge*100).toFixed(0)}% value)`})),
-    ...horses.filter(h=>h.x.rating==='A').slice(0,3).map(({r,x})=>({ts:rts(r),kind:'Racing',p:x.ew?x.pp:x.p,title:`${x.horse}${x.ew?' (each way)':''}`,sub:`${r.time} ${r.course}`,odds:x.dec,why:x.why.join(' · ')}))];
-  top.sort((a,b)=>b.p*(b.odds||1)-a.p*(a.odds||1));top.splice(5);
-  if(sortF==='time')top.sort((a,b)=>a.ts-b.ts);
+  const top=[...vp.slice(0,8).map(v=>({ts:v.fx.ts,kind:'Model value',p:v.m.p,title:v.m.label,sub:`${v.fx.home} v ${v.fx.away} · ${fmtTime(v.fx.ts)}`,odds:v.m.odds,book:v.m.book,why:`Model ${pct(v.m.p)} vs bookmaker ${pct(1/v.m.odds)} (+${(v.m.edge*100).toFixed(0)}% value)`})),
+    ...shown.map(x=>x.t).filter(t=>t.full&&t.edge>0).sort((a,b)=>b.edge-a.edge).slice(0,8).map(t=>({ts:tts(t),kind:t.src,p:t.p,title:t.title,sub:t.legs.map(l=>l.selection).join(' + '),odds:t.odds,book:t.bookie,why:`Tipster pick the model agrees with (+${(t.edge*100).toFixed(0)}% value)`})),
+    ...horses.filter(h=>h.x.rating==='A').slice(0,6).map(({r,x})=>({ts:rts(r),kind:'Racing',p:x.ew?x.pp:x.p,title:`${x.horse}${x.ew?' (each way)':''}`,sub:`${r.time} ${r.course}`,odds:x.dec,why:x.why.join(' · ')}))];
+  top.sort((a,b)=>b.p*(b.odds||1)-a.p*(a.odds||1));const nTop=top.length;if(recOff>=nTop)recOff=0;
+  const topShow=top.slice(recOff,recOff+5);if(sortF==='time')topShow.sort((a,b)=>a.ts-b.ts);
   if(!ledger&&!ledgerErr)loadLedger().then(()=>{if($('#s-daily').classList.contains('on'))renderDaily()});
   el.innerHTML=`${heroHTML()}${filterBar((feed.racing?.races||[]).map(rts))}
   ${feed.err?`<div class="banner">Tipster and racing feed not available yet (${esc(feed.err)}). It updates every 30 minutes from GitHub. Model picks below still work.</div>`:''}
-  <div class="card"><h3>⭐ Today's recommended bets</h3>
-    ${top.length?top.map(x=>`<div class="leg" style="display:block;padding:8px 0">${diffPill(x.p)} <b>${esc(x.title)}</b> ${x.odds?`<b style="float:right">${odd(x.odds)}${x.book?` <span class="muted small">${esc(x.book)}</span>`:''}</b>`:''}
+  ${todayLedgerHTML()}
+  <div class="card"><h3 style="display:flex;align-items:center;gap:8px">⭐ Recommended bets <span class="grow"></span>${nTop>5?`<button class="sm ghost" onclick="recOff+=5;renderDaily()">↻ Show others</button>`:''}</h3>
+    ${nTop>5?`<div class="small muted" style="margin:-4px 0 6px">${recOff+1}–${Math.min(nTop,recOff+5)} of ${nTop}, best first</div>`:''}
+    ${topShow.length?topShow.map(x=>`<div class="leg" style="display:block;padding:8px 0">${diffPill(x.p)} <b>${esc(x.title)}</b> ${x.odds?`<b style="float:right">${odd(x.odds)}${x.book?` <span class="muted small">${esc(x.book)}</span>`:''}</b>`:''}
       <div class="small muted one">${esc(x.kind)} · ${esc(x.sub.replace(/ · [A-Z][a-z]{2}, .*$/,''))}${isFinite(x.ts)?' · '+fmtTime(x.ts):''}</div><div class="small">${esc(x.why)}</div></div>`).join('')
       :'<div class="muted">Nothing clears the bar yet today. That is fine: no bet is better than a bad bet.</div>'}
     <details class="small muted" style="margin-top:8px"><summary style="cursor:pointer">What Easy / Medium / Hard mean</summary>Difficulty: <b>Easy</b> = about 55%+ chance, <b>Medium</b> 30–55%, <b>Hard</b> 12–30%, <b>Almost impossible</b> under 12% (shown only with strong backing or model value).</details></div>
   ${tipGroupsHTML(shown,hidden)}
-  <div class="card"><h3>🧱 Best bet builders from the model</h3>${blds.length?blds.map(({fx,b,i})=>builderHTML(fx,b,i)).join(''):'<div class="muted">Scan fixtures to build these.</div>'}</div>
-  <div class="card"><h3>🐎 Racing picks</h3>${horses.length?`<table><tr><th>Race</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n hm">Place</th><th></th></tr>${horses.map(({r,x})=>`<tr><td class="small">${esc(r.time)} ${esc(r.course)}</td>
-      <td><b>${esc(x.horse)}</b> <span class="muted small">BetLab #${x.rank}</span> ${x.rating?`<span class="tag">${x.rating}</span>`:''}${x.top?`<span class="tag">TOP ${r.terms.places}</span>`:''}${x.ew?'<span class="tag">E/W</span>':''}<div class="small muted">${esc(x.why.join(' · '))}</div></td>
-      <td class="n"><b>${esc(x.odds)}</b></td><td class="n">${diffPill(x.p)} ${pct(x.p)}</td><td class="n hm">${pct(x.pp)}</td>
-      <td><button class="sm" onclick="trackHorse(${feed.racing.races.indexOf(r)},'${esc(x.horse).replace(/'/g,'')}',${x.ew?'true':x.top&&x.rating!=='A'?"'place'":'false'})">Track</button></td></tr>`).join('')}</table>`
-      :'<div class="muted">No rated runners yet. UK and Irish cards appear each morning.</div>'}</div>`;
+  <div class="card golinks"><div class="mi" onclick="document.querySelector('[data-t=big]').click()"><b>🧱 Bet builders</b><span>BetLab's builders for every match, or build your own</span></div>
+    <div class="mi" onclick="document.querySelector('[data-t=racing]').click()"><b>🐎 Racing</b><span>${horses.length} rated runner${horses.length===1?'':'s'} today</span></div>
+    <div class="mi" onclick="document.querySelector('[data-t=picks]').click()"><b>📊 Every match</b><span>The best bets in each match, in its own box</span></div></div>`;
 }
 
 
