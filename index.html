@@ -650,6 +650,7 @@ let fixtures=[];let scanning=false;let lastScan=null;
 const setStatus=t=>$('#status').textContent=t;
 const setProg=f=>$('#prog').style.width=(f*100)+'%';
 async function seasonId(lid){const js=await api(`/unique-tournament/${lid}/seasons`,12*36e5);return js?.seasons?.[0]?.id}
+let afFound=0;
 async function scan(){
   if(scanning)return;scanning=true;$('#scanBtn').disabled=true;$('#banner').innerHTML='';
   fixtures=[];teamCache.clear();renderAll();
@@ -688,6 +689,7 @@ async function scan(){
     }));
     if(S.oddsKey){setStatus('Loading bookmaker prices…');await loadBookOdds(fixtures).catch(e=>console.warn(e))}
     if(typeof collectB365==='function'){setStatus('Reading bet365 prices…');await loadFeed().catch(()=>{});collectB365(fixtures)}
+    if(S.afKey&&typeof loadAfFootball==='function'){setStatus('Loading bet365 prices (API-Football)…');afFound=await loadAfFootball(fixtures).catch(e=>{console.warn(e);return 0})}
     setStatus('Simulating matches…');
     for(const fx of fixtures){if(fx.err||!fx.hp||!fx.ap||fx.hp.n<3||fx.ap.n<3){fx.err=fx.err||'Not enough recent match data';continue}
       analyse(fx);await sleep(0)}
@@ -1255,7 +1257,8 @@ $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
-<script src="extras.js?v=3"></script>
-<script src="builder.js?v=3"></script>
+<script src="extras.js?v=4"></script>
+<script src="builder.js?v=4"></script>
+<script src="af.js?v=4"></script>
 </body>
 </html>
