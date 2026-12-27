@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>BetLab: Football Stats Betting Research</title>
 <meta name="claude:search" content="Football betting research tool for the Premier League, Championship, LaLiga, Bundesliga and Ligue 1. It projects shots, fouls, corners, cards and saves, builds bet builders and tracks bets live with profit and loss.">
-<meta name="theme-color" content="#0d1117">
+<meta name="theme-color" content="#0a0b0a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -127,6 +127,70 @@ table.t td.n{white-space:nowrap}
   table.tl td{border:0!important;padding:0!important}
   table.tl td:nth-child(2){flex:1 1 100%}
 }
+
+/* ===== theme: dark with a lime accent ===== */
+html{background:#0a0b0a}
+:root{--bg:#0a0b0a;--panel:#141614;--panel2:#1b1e1b;--line:#252925;--tx:#f3f5ef;--mut:#8e958b;--acc:#c8f03c;--win:#9be15d;--lose:#ff6b5e;--warn:#f5c04a}
+body{font:15px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Inter",system-ui,sans-serif;letter-spacing:-.005em}
+a{color:var(--acc)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:22px;padding:18px}
+.card h3{font-size:17px;letter-spacing:-.01em}
+.kpi{background:var(--panel2);border:0;border-radius:16px}
+.kpi .v{letter-spacing:-.02em}
+button{background:var(--acc);color:#0b0f02;border-radius:999px;padding:8px 16px}
+button.ghost{border-color:#333833}
+.chip{background:var(--panel2);border-color:transparent;padding:6px 12px;font-weight:600}
+.chip.on{background:#2a3313;border-color:var(--acc);color:var(--acc)}
+.tag{background:#262b1d;color:#d6ef8a;border-radius:6px}
+.pos{color:var(--win)!important}.neg{color:var(--lose)!important}
+details.tiprow,.builder{background:var(--panel2);border:0;border-radius:16px}
+header{background:#0a0b0aee;border-bottom:0}
+.logo span{color:var(--acc)}
+nav{border-bottom:0}
+nav .tab .ic{display:none}
+nav .tab.more{display:none}
+nav .tab.on{background:var(--panel2);color:var(--acc)}
+#scanBtn .smx{display:none}
+#moreSheet{display:none}
+/* hero */
+.hero{padding:6px 4px 14px}
+.hero .hi{color:var(--mut);font-size:14px;margin-bottom:6px}
+.hero .lbl{color:var(--mut);font-size:13px}
+.hero .big{font-size:46px;font-weight:800;letter-spacing:-.04em;line-height:1.05;margin:2px 0 8px;font-variant-numeric:tabular-nums}
+.hero .big small{font-size:26px;color:var(--mut);font-weight:700}
+.hero .pill2{display:inline-block;background:#202614;color:var(--acc);border-radius:999px;padding:4px 10px;font-size:12.5px;font-weight:700}
+.hero .wk{display:flex;align-items:flex-end;gap:8px;height:86px;margin-top:16px}
+.hero .wk div{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end}
+.hero .wk i{display:block;width:100%;border-radius:8px;background:#2a2e29;min-height:6px}
+.hero .wk i.p{background:var(--acc)}.hero .wk i.n{background:#5a3b35}
+.hero .wk span{font-size:11px;color:var(--mut)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.tiles .t1{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:12px}
+.tiles .t1 .l{font-size:12px;color:var(--mut)}.tiles .t1 .v{font-size:20px;font-weight:800;letter-spacing:-.02em;margin-top:2px}
+.tiles .t1 .bar{height:5px;border-radius:9px;background:#2a2e29;margin-top:8px;overflow:hidden}.tiles .t1 .bar b{display:block;height:100%;background:var(--acc);border-radius:9px}
+@media (max-width:700px){
+  body{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+  header{padding:max(10px,env(safe-area-inset-top)) 16px 10px!important;justify-content:space-between}
+  header #leagueChips,header .status,header .grow{display:none!important}
+  .logo{font-size:22px!important;font-weight:800;letter-spacing:-.03em}
+  #scanBtn{padding:8px 14px!important}#scanBtn .lg{display:none}#scanBtn .smx{display:inline}
+  nav#tabs{position:fixed;left:10px;right:10px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:30;display:flex;justify-content:space-around;
+    background:#1a1d1aee;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #2a2e29;border-radius:26px;padding:6px!important;overflow:visible}
+  nav#tabs .tab{display:none;flex:1;flex-direction:column;align-items:center;gap:2px;padding:7px 2px;border-radius:20px;font-size:10.5px;font-weight:600}
+  nav#tabs .tab.main{display:flex}
+  nav#tabs .tab .ic{display:block;width:22px;height:22px}
+  nav#tabs .tab.on{background:var(--acc);color:#0b0f02}
+  #liveBadge{display:none!important}
+  body.moreopen #moreSheet{display:block;position:fixed;inset:0;z-index:40;background:#000a}
+  #moreSheet .sheet{position:absolute;left:0;right:0;bottom:0;background:var(--panel);border-radius:26px 26px 0 0;padding:10px 14px calc(18px + env(safe-area-inset-bottom))}
+  #moreSheet .grab{width:40px;height:5px;border-radius:9px;background:#3a3f39;margin:0 auto 10px}
+  #moreSheet .mi{display:flex;flex-direction:column;padding:13px 12px;border-radius:16px;cursor:pointer}
+  #moreSheet .mi:active{background:var(--panel2)}
+  #moreSheet .mi b{font-size:16px}#moreSheet .mi span{font-size:13px;color:var(--mut)}
+  aside{bottom:calc(82px + env(safe-area-inset-bottom))!important;left:10px!important;right:10px!important}
+  aside .card{border-radius:22px!important}
+  .card{border-radius:20px;padding:15px}
+}
 </style>
 </head>
 <body>
@@ -136,20 +200,29 @@ table.t td.n{white-space:nowrap}
   <div class="chips" id="leagueChips"></div>
   <div class="grow"></div>
   <div class="status" id="status">Ready</div>
-  <button id="scanBtn">Scan fixtures</button>
+  <button id="scanBtn"><span class="lg">Scan fixtures</span><span class="smx">↻ Scan</span></button>
 </header>
 <nav id="tabs">
-  <div class="tab" data-t="daily">Today</div>
-  <div class="tab" data-t="tipsters">Tipsters</div>
-  <div class="tab" data-t="big">Builders</div>
-  <div class="tab" data-t="record">BetLab's bets</div>
-  <div class="tab" data-t="racing">Racing</div>
-  <div class="tab" data-t="picks">Model picks</div>
-  <div class="tab" data-t="fixtures">Fixtures</div>
-  <div class="tab" data-t="live">Live <span class="badge" id="liveBadge" style="display:none">0</span></div>
-  <div class="tab" data-t="bets">My bets</div>
-  <div class="tab" data-t="settings">⚙</div>
+  <div class="tab main" data-t="daily"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg><span>Today</span></div>
+  <div class="tab main" data-t="tipsters"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Tipsters</span></div>
+  <div class="tab main" data-t="big"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg><span>Builders</span></div>
+  <div class="tab" data-t="record"><span>BetLab's bets</span></div>
+  <div class="tab" data-t="racing"><span>Racing</span></div>
+  <div class="tab" data-t="picks"><span>Model picks</span></div>
+  <div class="tab" data-t="fixtures"><span>Fixtures</span></div>
+  <div class="tab" data-t="live"><span>Live</span> <span class="badge" id="liveBadge" style="display:none">0</span></div>
+  <div class="tab main" data-t="bets"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 8h6M9 12h6"/></svg><span>My bets</span></div>
+  <div class="tab" data-t="settings"><span>Settings</span></div>
+  <div class="tab main more" id="moreTab" onclick="toggleMore(event)"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></div>
 </nav>
+<div id="moreSheet" onclick="if(event.target===this)toggleMore()"><div class="sheet"><div class="grab"></div>
+  <div class="mi" data-go="record"><b>BetLab's bets</b><span>Its own daily £5 bets, win % and profit</span></div>
+  <div class="mi" data-go="racing"><b>Racing</b><span>Today's UK and Irish races, ranked</span></div>
+  <div class="mi" data-go="picks"><b>Model picks</b><span>Best value bets from the model</span></div>
+  <div class="mi" data-go="fixtures"><b>Fixtures</b><span>Every match, stats and research</span></div>
+  <div class="mi" data-go="live"><b>Live</b><span>Scores and your bets in play</span></div>
+  <div class="mi" data-go="settings"><b>Settings</b><span>Leagues, keys, stakes</span></div>
+</div></div>
 <div class="wrap">
 <main>
   <div id="banner"></div>
@@ -1097,9 +1170,9 @@ function legProgress(l){ // show current count vs line for live stat legs
   else if(p[0]==='PL'){const pl=li.o.players?.[p[1]];return pl?` <span class="tag">${pl[p[2]]}/${p[3]}</span>`:''}
   return v==null?'':` <span class="tag">${v} / ${line}</span>`;
 }
-function renderSettings(){
+function renderSettings(){setTimeout(renderChips,0);
   const el=$('#s-settings');const f=(k,l,t='number',step='any')=>`<div><label>${l}</label><input data-k="${k}" type="${t}" step="${step}" value="${esc(S[k])}"></div>`;
-  el.innerHTML=`<div class="card"><h3>Settings</h3><div class="grid2">
+  el.innerHTML=`<div class="card"><h3>Leagues to scan</h3><div class="chips" id="leagueChips2"></div></div><div class="card"><h3>Settings</h3><div class="grid2">
     ${f('bankroll','Bankroll (£)')}${f('unit','Default stake / unit (£)')}
     ${f('kelly','Kelly fraction (0.25 = quarter Kelly, safer)')}${f('minEdge','Minimum edge for value picks (0.05 = 5%)')}
     ${f('trust','Model trust vs bookmaker on priced markets (0–1)')}${f('maxOdds','Max odds for value singles')}
@@ -1132,10 +1205,13 @@ function importBets(inp){const f=inp.files[0];if(!f)return;f.text().then(t=>{con
   bets=[...arr.filter(b=>!ids.has(b.id)),...bets];saveBets();renderBets();toast('Imported')}).catch(()=>toast('Invalid file'))}
 function clearCache(){evCache={};lnCache={};store.set('ev',{});store.set('ln',{});renderSettings()}
 function toast(t){const d=document.createElement('div');d.textContent=t;d.style.cssText='position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#1c2330;border:1px solid #3fb6ff;padding:10px 16px;border-radius:10px;z-index:99';document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
-function renderChips(){$('#leagueChips').innerHTML=LEAGUES.map(l=>`<span class="chip ${S.leagues.includes(l.id)?'on':''}" onclick="toggleLeague(${l.id})">${l.name}</span>`).join('')}
+function renderChips(){const h=LEAGUES.map(l=>`<span class="chip ${S.leagues.includes(l.id)?'on':''}" onclick="toggleLeague(${l.id})">${l.name}</span>`).join('');$('#leagueChips').innerHTML=h;const x=$('#leagueChips2');if(x)x.innerHTML=h}
 function toggleLeague(id){S.leagues=S.leagues.includes(id)?S.leagues.filter(x=>x!==id):[...S.leagues,id];store.set('settings',S);renderChips()}
 function renderAll(){renderPicks();renderFixtures();if($('#s-big')?.classList.contains('on'))renderBigBuilders();renderBets();renderSlip();if(!$('#s-settings').innerHTML)renderSettings()}
-document.querySelectorAll('#tabs .tab').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
+function toggleMore(e){if(e)e.stopPropagation();document.body.classList.toggle('moreopen')}
+document.querySelectorAll('#moreSheet .mi').forEach(m=>m.onclick=()=>{document.body.classList.remove('moreopen');document.querySelector(`#tabs .tab[data-t="${m.dataset.go}"]`).click()});
+document.querySelectorAll('#tabs .tab[data-t]').forEach(t=>t.onclick=()=>{document.querySelectorAll('#tabs .tab').forEach(x=>x.classList.toggle('on',x===t));
+  document.getElementById('moreTab').classList.toggle('on',!t.classList.contains('main'));window.scrollTo(0,0);
   document.querySelectorAll('main section').forEach(s=>s.classList.toggle('on',s.id==='s-'+t.dataset.t));
   try{localStorage.setItem('bl_tab',t.dataset.t)}catch{}
   if(t.dataset.t==='live')loadLive();window.onTab&&onTab(t.dataset.t);if(t.dataset.t==='settings')renderSettings();if(t.dataset.t==='bets')renderBets()});

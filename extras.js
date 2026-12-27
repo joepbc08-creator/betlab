@@ -506,7 +506,8 @@ async function renderDaily(){
     ...horses.filter(h=>h.x.rating==='A').slice(0,3).map(({r,x})=>({ts:rts(r),kind:'Racing',p:x.ew?x.pp:x.p,title:`${x.horse}${x.ew?' (each way)':''}`,sub:`${r.time} ${r.course}`,odds:x.dec,why:x.why.join(' · ')}))];
   top.sort((a,b)=>b.p*(b.odds||1)-a.p*(a.odds||1));top.splice(5);
   if(sortF==='time')top.sort((a,b)=>a.ts-b.ts);
-  el.innerHTML=`${filterBar((feed.racing?.races||[]).map(rts))}
+  if(!ledger&&!ledgerErr)loadLedger().then(()=>{if($('#s-daily').classList.contains('on'))renderDaily()});
+  el.innerHTML=`${heroHTML()}${filterBar((feed.racing?.races||[]).map(rts))}
   ${feed.err?`<div class="banner">Tipster and racing feed not available yet (${esc(feed.err)}). It updates every 30 minutes from GitHub. Model picks below still work.</div>`:''}
   <div class="card"><h3>⭐ Today's recommended bets</h3>
     ${top.length?top.map(x=>`<div class="leg" style="display:block;padding:8px 0">${diffPill(x.p)} <b>${esc(x.title)}</b> ${x.odds?`<b style="float:right">${odd(x.odds)}${x.book?` <span class="muted small">${esc(x.book)}</span>`:''}</b>`:''}
@@ -522,6 +523,29 @@ async function renderDaily(){
       :'<div class="muted">No rated runners yet. UK and Irish cards appear each morning.</div>'}</div>`;
 }
 
+
+
+// Today's top: BetLab's own record at a glance
+function heroHTML(){
+  const h=new Date().getHours(),hi=h<5?'Good night':h<12?'Good morning':h<18?'Good afternoon':'Good evening';
+  if(!ledger)return `<div class="hero"><div class="hi">${hi}</div><div class="lbl">BetLab's bets</div><div class="big">…</div></div>`;
+  const stake=ledger.stake||5,done=ledger.picks.filter(p=>p.status==='won'||p.status==='lost'),won=done.filter(p=>p.status==='won').length;
+  const pl=done.reduce((a,p)=>a+(p.pl||0),0),roi=done.length?pl/(done.length*stake):0;
+  const day=d=>d.toLocaleDateString('en-CA',{timeZone:'Europe/London'});
+  const days=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-(6-i)*864e5);const k=day(d);const v=done.filter(p=>p.day===k).reduce((a,p)=>a+(p.pl||0),0);return {k,v,l:d.toLocaleDateString(undefined,{weekday:'narrow'})}});
+  const wk=days.reduce((a,d)=>a+d.v,0),mx=Math.max(1,...days.map(d=>Math.abs(d.v)));
+  const open=ledger.picks.filter(p=>p.status==='pending').length;
+  const [whole,pence]=Math.abs(pl).toFixed(2).split('.');
+  return `<div class="hero"><div class="hi">${hi} 👋</div><div class="lbl">BetLab's bets · profit at £${stake} a bet</div>
+    <div class="big ${pl>=0?'':'neg'}">${pl<0?'−':'+'}£${Number(whole).toLocaleString()}<small>.${pence}</small></div>
+    <span class="pill2" style="${wk<0?'background:#2c1714;color:var(--lose)':''}">${wk>=0?'+':'−'}£${Math.abs(wk).toFixed(2)} this week</span> <span class="small muted" style="margin-left:6px">${open} bet${open===1?'':'s'} waiting</span>
+    <div class="wk">${days.map(d=>`<div><i class="${d.v>0?'p':d.v<0?'n':''}" style="height:${Math.max(6,Math.abs(d.v)/mx*62)}px"></i><span>${d.l}</span></div>`).join('')}</div></div>
+  <div class="tiles">
+    <div class="t1" onclick="document.querySelector('[data-t=record]').click()"><div class="l">Win rate</div><div class="v">${done.length?Math.round(won/done.length*100):0}%</div><div class="bar"><b style="width:${done.length?won/done.length*100:0}%"></b></div></div>
+    <div class="t1" onclick="document.querySelector('[data-t=record]').click()"><div class="l">Bets settled</div><div class="v">${done.length}</div><div class="bar"><b style="width:${Math.min(100,done.length)}%"></b></div></div>
+    <div class="t1" onclick="document.querySelector('[data-t=record]').click()"><div class="l">Return</div><div class="v ${roi>=0?'pos':'neg'}">${roi>=0?'+':''}${(roi*100).toFixed(0)}%</div><div class="bar"><b style="width:${Math.min(100,Math.abs(roi)*100)}%;${roi<0?'background:var(--lose)':''}"></b></div></div>
+  </div>`;
+}
 
 // Daily tipster tips grouped by tipster, then by type of tip, best-earning type first (from the Tipster record)
 const srcOf=t=>/andy/i.test(t.src||'')?'abc':'fst';
