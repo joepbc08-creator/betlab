@@ -33,7 +33,7 @@ async function nbaLoad(force){
     const days=[-1,0,1].map(k=>nbaYmd(new Date(Date.now()+k*864e5)));
     const boards=await Promise.all(days.map(d=>nbaGet(`${NBA}/scoreboard?dates=${d}`,0).catch(()=>({events:[]}))));
     const evs=[...new Map(boards.flatMap(b=>b.events||[]).map(e=>[e.id,e])).values()];
-    const tl=await nbaGet(`${NBA}/teams`,0);const ids=(tl.sports?.[0]?.leagues?.[0]?.teams||[]).map(t=>t.team.id);
+    const ids=[...Array(30)].map((_,i)=>String(i+1)); // ESPN's 30 NBA team ids (its team list can't be read from a browser)
     const teams={};await Promise.all(ids.map(async id=>{try{teams[id]={g:await nbaTeamGames(id)}}catch{}}));
     const R=nbaRatings(teams);
     let mo=null;if(S.moKey&&typeof moCall==='function'){try{mo=await moCall('/odds?site=com&league=NBA',15*60e3)}catch(e){moStatus.nba='❌ '+e.message}}

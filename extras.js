@@ -512,7 +512,7 @@ async function renderDaily(){
   if(!ledger&&!ledgerErr)loadLedger().then(()=>{if($('#s-daily').classList.contains('on'))renderDaily()});
   el.innerHTML=`${heroHTML()}${filterBar((feed.racing?.races||[]).map(rts))}
   ${feed.err?`<div class="banner">Tipster and racing feed not available yet (${esc(feed.err)}). It updates every 30 minutes from GitHub. Model picks below still work.</div>`:''}
-  ${todayLedgerHTML()}
+  ${dayF!=='all'&&dayF!==dayKey(Date.now()/1000)?dayBestHTML():todayLedgerHTML()}
   <div class="card"><h3 style="display:flex;align-items:center;gap:8px">⭐ Recommended bets <span class="grow"></span>${nTop>5?`<button class="sm ghost" onclick="recOff+=5;renderDaily()">↻ Show others</button>`:''}</h3>
     ${nTop>5?`<div class="small muted" style="margin:-4px 0 6px">${recOff+1}–${Math.min(nTop,recOff+5)} of ${nTop}, best first</div>`:''}
     ${topShow.length?topShow.map(x=>`<div class="leg" style="display:block;padding:8px 0">${diffPill(x.p)} <b>${esc(x.title)}</b> ${x.odds?`<b style="float:right">${odd(x.odds)}${x.book?` <span class="muted small">${esc(x.book)}</span>`:''}</b>`:''}
@@ -526,6 +526,22 @@ async function renderDaily(){
 }
 
 
+
+// A day other than today: BetLab's best bets on that day's matches, in one box per match
+function dayBestHTML(){
+  const fxs=fixtures.filter(f=>f.markets&&dayOK(f.ts)&&f.ts>Date.now()/1000-60).sort((a,b)=>a.ts-b.ts);
+  const lbl=dayLabel(dayF);
+  if(!fxs.length)return `<div class="card"><h3>📅 ${esc(lbl)}</h3><div class="muted small">No matches in your leagues on this day. Add more leagues in Settings, or pick another day.</div></div>`;
+  const rows=fx=>{const ms=fx.markets.filter(m=>onB365(m.id));
+    const val=ms.filter(m=>m.odds&&m.edge>=S.minEdge&&m.odds<=S.maxOdds).sort((a,b)=>b.edge-a.edge).slice(0,2).map(m=>({m,tag:'VALUE',why:`BetLab ${pct(m.p)} vs price ${pct(1/m.odds)}`}));
+    const fam=new Set(val.map(x=>x.m.fam));
+    const hot=ms.filter(m=>m.h5&&m.h5.rate>=0.8&&m.pm>=0.6&&m.pm<=0.93&&!fam.has(m.fam)).sort((a,b)=>(b.h5.rate+b.pm)-(a.h5.rate+a.pm)).filter(m=>!fam.has(m.fam)&&fam.add(m.fam)).slice(0,3-val.length).map(m=>({m,tag:'🔥',why:`landed ${Math.round(m.h5.rate*5)} of the last 5 · chance ${pct(m.pm)}`}));
+    return [...val,...hot]};
+  return `<div class="card"><h3>📅 Best bets: ${esc(lbl)}</h3><div class="small muted" style="margin:-4px 0 8px">BetLab only places its own bets on the day. These are its best picks for each match: VALUE = BetLab's chance beats the price; 🔥 = landed 4+ of the last 5.</div>
+    ${fxs.map(fx=>{const r=rows(fx);return `<div class="dbox"><div class="mtop"><span>${esc(fx.league)}</span><span>${fmtTime(fx.ts)}</span></div><div class="mteams">${esc(fx.home)} <span class="muted">v</span> ${esc(fx.away)}</div>
+      ${r.length?r.map(({m,tag,why})=>{const o=m.odds?{v:m.odds,real:true,book:m.book}:legOdds(m);return `<div class="lrow"><div class="ll">${tag==='VALUE'?'<span class="tag" style="margin:0 6px 0 0">VALUE</span>':'🔥 '}${esc(m.label)}<div class="small muted">${why}</div></div><div class="lr lrb"><div><b>${fracNice(o.v)}</b><div class="small muted">${o.book?esc(o.book):o.real?'bet365':'est.'}</div></div><button class="sm addb" onclick="addToSlip(${fx.id},'${m.id.replace(/'/g,"\\'")}')">+</button></div></div>`}).join('')
+        :'<div class="small muted">Nothing strong in this match.</div>'}</div>`}).join('')}</div>`;
+}
 
 // Today's top: BetLab's own record at a glance
 function heroHTML(){

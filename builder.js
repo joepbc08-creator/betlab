@@ -26,10 +26,11 @@ function renderBigBuilders(){
     if(!b.reached)return `<div class="card mbox">${head}<div class="muted small">Not enough strong bet365 builder legs to reach about ${bigT}/1 in this match. Try a lower price.</div></div>`;
     const val=b.est*b.joint;
     return `<div class="card mbox" id="big-${fx.id}">${head}
-      <div class="pricebar"><div><div class="pbig">${fracNice(b.est)}</div><div class="small muted">bet365 should pay about this</div></div>
+      <div class="pricebar"><div><div class="pbig">${fracNice(b.est)}</div><div class="small muted">BetLab's estimate of bet365's price</div></div>
         <div class="pstat"><b>${oneIn(b.joint)}</b><span>lands</span></div><div class="pstat"><b>${b.legs.length}</b><span>legs</span></div></div>
       <details class="legs"><summary>See the ${b.legs.length} legs${b.weak?` <span class="warn small">· ${b.weak} landed 3 of 5</span>`:''}</summary>
-        ${b.legs.map(m=>`<div class="lrow"><div class="ll">${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}<div class="small muted">${legNote(m,fx)}</div></div><div class="lr">${h5HTML(m.h5,fx)}<div class="small muted">${pct(m.pm)}</div></div></div>`).join('')}
+        ${b.legs.map(m=>{const o=legOdds(m);return `<div class="lrow"><div class="ll">${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}<div class="small muted">Last 5 ${h5HTML(m.h5,fx)} · chance ${pct(m.pm)} · ${legNote(m,fx)}</div></div><div class="lr"><b>${fracNice(o.v)}</b><div class="small muted">${o.real?'bet365':'est.'}</div></div></div>`}).join('')}
+        ${legsNote(b.legs)}
       </details>
       <div class="btnrow"><button onclick="addBig(${fx.id})">Add to slip</button><button class="ghost" onclick="ownFromBig(${fx.id})">Edit</button><button class="ghost" onclick="bigAgain(${fx.id})">↻ Different legs</button></div></div>`}).join('')
   :'<div class="card muted">No matches for this filter.</div>'}`;
@@ -44,7 +45,10 @@ function ownCatOf(m){const p=m.id.split('|');
   if(p[0]==='MOST')return 'most';
   const st=p[0]==='TOT'?p[1]:p[2];return st==='g'?'goals':st==='corners'?'corners':st==='yc'?'cards':null}
 function ownMarkets(fx){return (fx.markets||[]).filter(m=>onB365(m.id)&&m.pm>0.03&&m.pm<0.97&&!/^MOST\|.*\|x$/.test(m.id))}
-function legOdds(m){return m.b365?{v:m.b365,real:true}:{v:Math.max(1.01,0.92/m.pm),real:false}}
+// what the legs pay multiplied together, against the builder estimate: bet365 always pays less on a builder than this
+function legsNote(legs){const mult=legs.reduce((a,m)=>a*legOdds(m).v,1),real=legs.filter(m=>legOdds(m).real).length;
+  return `<div class="small muted" style="padding:8px 0 2px">Each leg's own price${real?` (${real} real bet365 price${real===1?'':'s'} from MoviOdds, the rest estimated)`:' (estimated)'}. Multiplied together they make ${fracNice(mult)}; bet365 always pays less than that on a builder, so BetLab's estimate is lower. No free feed gives bet365's real builder price, so check it in bet365 before you bet.</div>`}
+function legOdds(m){return {v:legP(m),real:!!m.b365}}
 function renderOwn(el){
   const fx=fixtures.find(f=>f.id===own.fx&&f.markets);
   if(!fx){const list=fixtures.filter(f=>f.markets&&f.ts>Date.now()/1000-60&&dayOK(f.ts)).sort((a,b)=>a.ts-b.ts);
@@ -58,7 +62,7 @@ function renderOwn(el){
     if(p[0]==='TOT')return 'Match '+({g:'goals',corners:'corners',yc:'cards'}[p[1]]||p[1]);if(p[0]==='TEAM')return (p[1]==='h'?fx.home:fx.away)+' '+({g:'goals',corners:'corners',yc:'cards'}[p[2]]||p[2]);
     if(p[0]==='MOST')return 'Most '+({sot:'shots on target',shots:'shots',corners:'corners',yc:'cards'}[p[1]]||p[1]);if(p[0]==='BTTS')return 'Both teams to score';if(p[0]==='DC')return 'Double chance';return 'Match result'};
   const groups=[];if(ownCat==='pop')groups.push(['Landed 4+ of the last 5, most likely first',rows]);else{const g=new Map();for(const m of rows){const k=grpName(m);if(!g.has(k))g.set(k,[]);g.get(k).push(m)}groups.push(...g)}
-  const joint=sel.length&&fx.sims?jointProb(fx,sel.map(m=>m.id)):null,price=joint?b365BuilderPrice(joint):null;
+  const joint=sel.length&&fx.sims?jointProb(fx,sel.map(m=>m.id)):null,price=joint?b365BuilderPrice(joint,sel):null;
   el.innerHTML=`${segHTML()}
   <div class="card mbox"><div class="tapx" style="margin-bottom:8px" onclick="ownPick(null)">‹ All matches</div><div class="mtop"><span>${esc(fx.league)}</span><span>${fmtTime(fx.ts)}</span></div>
     <div class="mteams">${esc(fx.home)} <span class="muted">v</span> ${esc(fx.away)}</div>
@@ -80,7 +84,7 @@ function ownAuto(n){const fx=fixtures.find(f=>f.id===own.fx);if(!fx)return;const
   own.ids=b.legs.map(l=>l.id);store.set('own',own);ownCat='pop';renderBigBuilders();toast(b.reached?`${b.legs.length} legs, about ${fracNice(b.est)}`:`Best it could do: about ${fracNice(b.est)}`)}
 function ownLegs(fx){return own.ids.map(id=>fx.markets.find(m=>m.id===id)).filter(Boolean).map(m=>({eventId:fx.id,mid:m.id,label:m.label,names:{home:fx.home,away:fx.away},match:`${fx.home} v ${fx.away}`,ts:fx.ts,odds:null,p:m.pm}))}
 function ownToSlip(){const fx=fixtures.find(f=>f.id===own.fx);if(!fx)return;slip=slip.filter(l=>l.eventId!==fx.id).concat(ownLegs(fx));store.set('slip',slip);renderSlip();toast('Added to the slip')}
-function ownTrack(){const fx=fixtures.find(f=>f.id===own.fx);if(!fx||!own.ids.length)return;const j=jointProb(fx,own.ids),est=b365BuilderPrice(j);
+function ownTrack(){const fx=fixtures.find(f=>f.id===own.fx);if(!fx||!own.ids.length)return;const j=jointProb(fx,own.ids),est=b365BuilderPrice(j,own.ids.map(id=>fx.markets.find(m=>m.id===id)).filter(Boolean));
   const o=+prompt(`What price does bet365 give? (decimal odds, BetLab thinks about ${est.toFixed(2)})`,est.toFixed(2));if(!o||o<=1)return;
   const st=+prompt('Stake (£)?',S.unit||5);if(!st)return;
   addBet({legs:ownLegs(fx),odds:o,stake:st,modelP:j,kind:'builder',source:'mine'});own.ids=[];store.set('own',own);renderBigBuilders();toast('Tracked. It updates live in My bets.')}
