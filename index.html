@@ -183,7 +183,7 @@ const LEAGUES=[
 const LIDS=new Set(LEAGUES.map(l=>l.id));
 const viaServer=location.protocol.startsWith('http')&&(/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)||location.port==='8787');
 const DEF={source:viaServer?'sofascore':'espn',apiBase:viaServer?'/api/v1':'https://api.sofascore.com/api/v1',bankroll:100,unit:1,kelly:0.25,minEdge:0.05,
-  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25,book:'bet365'};
+  formN:8,days:3,sims:10000,trust:0.35,leagues:LEAGUES.map(l=>l.id),refresh:60,oddsKey:'',afKey:'',dataBase:'',players:true,maxOdds:4.5,minP:0.25,book:'bet365'};
 const store={get(k,d){try{const v=localStorage.getItem('bl_'+k);return v?JSON.parse(v):d}catch{return d}},
   set(k,v){try{localStorage.setItem('bl_'+k,JSON.stringify(v))}catch(e){console.warn('storage full',e)}}};
 let S={...DEF,...store.get('settings',{})};
@@ -1109,6 +1109,9 @@ function renderSettings(){
     <div><label>Data source</label><select data-k="source"><option value="espn" ${S.source==='espn'?'selected':''}>ESPN (works on any device)</option><option value="sofascore" ${S.source==='sofascore'?'selected':''}>SofaScore (needs node server.js on your computer)</option></select></div>
     ${f('apiBase','SofaScore API base URL','text')}
     <div><label>The Odds API key (free at the-odds-api.com): bookmaker prices from Sky Bet, Paddy Power, Betfair and more</label><input data-k="oddsKey" type="text" value="${esc(S.oddsKey)}" placeholder="paste your key" autocomplete="off"><div class="small muted">${typeof oddsQuota!=='undefined'&&oddsQuota?`${oddsQuota.left} requests left this month`:'Kept only in this browser. Each scan uses about 2 requests per league.'}</div></div>
+    <div><label>API-Football key (free at dashboard.api-football.com): xG, more leagues, bookmaker odds</label><input data-k="afKey" id="afKeyIn" type="text" value="${esc(S.afKey||'')}" placeholder="paste your key" autocomplete="off">
+      <div class="small muted">Kept only in this browser. Free plan: 100 requests a day.</div>
+      <button class="sm" style="margin-top:6px" onclick="afTest()">Test key</button><div id="afOut" class="small" style="margin-top:6px"></div></div>
     <div><label>Prices to compare against</label><select data-k="book"><option value="bet365" ${S.book==='bet365'?'selected':''}>bet365 only</option><option value="best" ${S.book!=='bet365'?'selected':''}>Best price from any bookmaker</option></select><div class="small muted">bet365 has no public price feed. BetLab reads the bet365 prices quoted by freesupertips and Andy's Bet Club.</div></div>
     ${f('dataBase','Tips and racing feed URL (leave empty for the default)','text')}
   </div><div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap"><button onclick="saveSettings()">Save</button>

@@ -613,6 +613,34 @@ async function renderTipsters(){
   <div class="card"><h3 style="margin:0 0 8px">${tipTypeF==='all'?'All tips':esc(tipTypeF)+' tips'} <span class="muted small">${recent.filter(t=>t.status==='pending').length} upcoming · ${recent.filter(t=>t.status==='won'||t.status==='lost').length} settled</span></h3><div style="overflow-x:auto"><table class="t tl"><tr><th class="hm">Kick-off</th><th>Tip</th><th class="n">Odds</th><th></th><th class="n">£${stake} returns</th></tr>${recent.slice(0,tipShow).map(row).join('')||'<tr><td colspan="5" class="muted">The first tips are saved on the next update (every 30 minutes).</td></tr>'}</table></div>
     ${recent.length>tipShow?`<button class="sm" style="margin-top:8px" onclick="tipShow+=50;renderTipsters()">Show more</button>`:''}</div>`;
 }
+
+// ---------- API-Football: test what the user's key and plan can reach ----------
+const AF='https://v3.football.api-sports.io';
+async function afGet(path,key){const r=await fetch(AF+path,{headers:{'x-apisports-key':key||S.afKey}});const j=await r.json();
+  const err=j.errors&&(Array.isArray(j.errors)?j.errors.join(' '):Object.values(j.errors).join(' '));return {j,err:err||null}}
+async function afTest(){
+  const key=($('#afKeyIn')?.value||'').trim(),out=$('#afOut');if(!key){out.innerHTML='<span class="neg">Paste your key first.</span>';return}
+  const lines=[];const say=(ok,t)=>{lines.push(`<div>${ok===true?'✅':ok===false?'❌':'•'} ${t}</div>`);out.innerHTML=lines.join('')};
+  out.innerHTML='Testing… (uses about 6 of your 100 daily requests)';
+  try{
+    const st=await afGet('/status',key);if(st.err){say(false,'Key not accepted: '+esc(st.err));return}
+    const a=st.j.response||{},sub=a.subscription||{},rq=a.requests||{};
+    say(true,`Key works · plan <b>${esc(sub.plan||'?')}</b> · ${rq.current??'?'} of ${rq.limit_day??'?'} requests used today`);
+    S.afKey=key;store.set('settings',S);
+    const lg=await afGet('/leagues?id=39&current=true',key);const cur=lg.j.response?.[0]?.seasons?.[0]?.year;
+    say(cur!=null,`Premier League current season: ${cur??'not found'}`);if(cur==null)return;
+    const nx=await afGet(`/fixtures?league=39&season=${cur}&next=1`,key);
+    if(nx.err){say(false,'Current season is <b>not</b> on your plan: '+esc(nx.err));return}
+    const f=nx.j.response?.[0];say(!!f,f?`Current season works · next match ${esc(f.teams.home.name)} v ${esc(f.teams.away.name)}`:'No upcoming match found');
+    if(f){const od=await afGet(`/odds?fixture=${f.fixture.id}`,key);const books=(od.j.response?.[0]?.bookmakers||[]);
+      const b365=books.find(b=>/bet365/i.test(b.name));
+      say(od.err?false:!!b365,od.err?'Odds: '+esc(od.err):b365?`bet365 odds available · ${b365.bets.length} markets (e.g. ${esc(b365.bets.slice(0,6).map(x=>x.name).join(', '))})`:`Odds from ${books.length} bookmakers, but not bet365${books.length?' ('+esc(books.slice(0,5).map(b=>b.name).join(', '))+')':''}`)}
+    const ls=await afGet(`/fixtures?league=39&season=${cur}&last=1`,key);const g=ls.j.response?.[0];
+    if(g){const sx=await afGet(`/fixtures/statistics?fixture=${g.fixture.id}`,key);const t=sx.j.response?.[0];const xg=t?.statistics?.find(x=>/expected_goals/i.test(x.type));
+      say(sx.err?false:!!xg,sx.err?'Match stats: '+esc(sx.err):xg?`xG available · ${esc(g.teams.home.name)} v ${esc(g.teams.away.name)}: ${esc(t.team.name)} xG ${esc(xg.value)}`:'Match stats work, but no xG in them')}
+    const rem=await afGet('/status',key);const r2=rem.j.response?.requests||{};say(null,`${r2.current??'?'} of ${r2.limit_day??'?'} requests used today. Key saved in this browser.`);
+  }catch(e){say(false,'Could not reach API-Football: '+esc(String(e.message||e)))}
+}
 window.onTab=t=>{if(t==='tipsters')renderTipsters();if(t==='big')renderBigBuilders();if(t==='record')renderRecord();if(t==='daily')renderDaily();if(t==='racing')renderRacing()};
 loadFeed().then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()});
 setInterval(()=>loadFeed(true).then(()=>{if($('#s-racing').classList.contains('on'))renderRacing();refreshBets()}),15*60e3);
