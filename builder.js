@@ -22,7 +22,7 @@ function renderBigBuilders(){
   <div class="chips" style="margin-bottom:12px"><span class="small muted" style="align-self:center">Price about:</span>${[[4,'4/1'],[10,'10/1'],[20,'20/1'],[45,'45/1'],[100,'100/1']].map(([n,l])=>`<span class="chip ${bigT===n?'on':''}" onclick="bigT=${n};renderBigBuilders()">${l}</span>`).join('')}</div>
   <details class="howto"><summary>How the price is worked out</summary>bet365 prices a builder on how likely <b>all</b> the legs are to land together, then takes its cut. So BetLab's price is about 0.8 ÷ the chance of the whole builder in 10,000 simulations of the match. Every leg is in bet365's Bet Builder and landed in 4 of the last 5 games (3 of 5 when marked). Check the real price in the app before you bet: if bet365 pays more than BetLab's price, it's good value.</details>
   ${list.length?list.map(fx=>{const b=bigBuilder(fx,bigT);
-    const head=`<div class="mtop"><span>${esc(fx.league)}</span><span>${fmtTime(fx.ts)}${fx.xi?' · <b class="pos">line-ups out</b>':''}</span></div><div class="mteams">${esc(fx.home)} <span class="muted">v</span> ${esc(fx.away)}</div>`;
+    const head=`<div class="mtop"><span>${esc(fx.league)}</span><span>${fmtTime(fx.ts)}${fx.xi?' · <b class="pos">line-ups out</b>':''}</span></div><div class="mteams">${esc(fx.home)} <span class="muted">v</span> ${esc(fx.away)}</div>${typeof matchupHTML==='function'?matchupHTML(fx):''}`;
     if(!b.reached)return `<div class="card mbox">${head}<div class="muted small">Not enough strong bet365 builder legs to reach about ${bigT}/1 in this match. Try a lower price.</div></div>`;
     const val=b.est*b.joint;
     return `<div class="card mbox" id="big-${fx.id}">${head}

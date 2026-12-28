@@ -695,6 +695,7 @@ async function scan(){
     if(typeof collectB365==='function'){setStatus('Reading bet365 prices…');await loadFeed().catch(()=>{});collectB365(fixtures)}
     if(S.moKey&&typeof loadMoFootball==='function'){setStatus('Loading bet365 prices (MoviOdds)…');await loadMoFootball(fixtures).catch(e=>console.warn(e))}
     if(S.afKey&&typeof loadAfFootball==='function'){setStatus('Loading bet365 prices (API-Football)…');afFound=await loadAfFootball(fixtures).catch(e=>{console.warn(e);return 0})}
+    if(typeof loadTables==='function'){setStatus('Reading the league tables…');await loadTables(fixtures).catch(e=>console.warn(e))}
     setStatus('Simulating matches…');
     for(const fx of fixtures){if(fx.err||!fx.hp||!fx.ap||fx.hp.n<3||fx.ap.n<3){fx.err=fx.err||'Not enough recent match data';continue}
       analyse(fx);await sleep(0)}
@@ -1273,11 +1274,12 @@ $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
-<script src="extras.js?v=6"></script>
-<script src="builder.js?v=6"></script>
-<script src="af.js?v=6"></script>
-<script src="mo.js?v=6"></script>
-<script src="nba.js?v=6"></script>
+<script src="extras.js?v=7"></script>
+<script src="builder.js?v=7"></script>
+<script src="af.js?v=7"></script>
+<script src="mo.js?v=7"></script>
+<script src="matchup.js?v=7"></script>
+<script src="nba.js?v=7"></script>
 <script>/* no pinch or double-tap zoom: it's an app */for(const ev of ['gesturestart','gesturechange'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});let _lt=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-_lt<300&&!e.target.closest('input,textarea,select'))e.preventDefault();_lt=n},{passive:false});</script>
 </body>
 </html>
