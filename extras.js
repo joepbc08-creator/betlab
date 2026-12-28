@@ -342,7 +342,7 @@ function raceHTML(r){
     <div class="small" style="margin:6px 0">${r.done?`Result: <b>${r.rides.filter(x=>x.pos&&x.pos<=3).sort((a,b)=>a.pos-b.pos).map(x=>esc(x.horse)).join(' → ')}</b> · BetLab's predicted top 3 was ${t3}`:`BetLab's predicted top 3: <b>${t3}</b>`}</div>
     <div class="scroll"><table><tr><th class="n">${r.done?'Pos':'BetLab #'}</th><th>Horse</th><th class="n">Odds</th><th class="n">Win</th><th class="n">Top ${N>=2?N:3}</th><th></th></tr>${rows}</table></div>
     ${r.verdict?`<div class="small muted" style="margin-top:6px"><b>Sporting Life verdict:</b> ${esc(r.verdict)}</div>`:''}
-    <div class="small" style="margin-top:4px"><a href="${esc(r.url)}" target="_blank" rel="noopener">Full racecard ↗</a></div></div>`;
+    <div class="btnrow" style="margin-top:6px">${!r.done?b365Btn(null,'racing')+copyBtn(betText(`${r.time} ${r.course}`,'',r.order.slice(0,3).map((x,i)=>`${['BetLab #1','#2','#3'][i]}: ${x.horse} ${x.odds||''}`)),'Copy top 3'):''}<a class="sm ghost b365btn" href="${esc(r.url)}" target="_blank" rel="noopener">Full racecard ↗</a></div></div>`;
 }
 function trackHorse(ri,horse,mode){
   const r=feed.racing.races[ri];const x=r.rides.find(y=>y.horse.replace(/'/g,'')===horse);if(!x)return;
@@ -537,6 +537,7 @@ function dayBestHTML(){
       ${matchupHTML(fx)}
       ${pick.length?pick.map(({m,tag,why})=>{const o=m.odds?{v:m.odds,book:m.book}:legOdds(m);return `<div class="lrow"><div class="ll">${tag?'<span class="tag" style="margin:0 6px 0 0">VALUE</span>':''}${esc(m.label)}<div class="small muted">${why}</div></div><div class="lr lrb"><div><b>${fracNice(o.v)}</b><div class="small muted">${o.book?esc(o.book):o.real?'bet365':'est.'}</div></div><button class="sm addb" onclick="addToSlip(${fx.id},'${m.id.replace(/'/g,"\\'")}')">+</button></div></div>`}).join('')
         +(price?`<div class="lrow" style="border-top:1px solid var(--line)"><div class="ll"><b>All ${pick.length} together</b><div class="small muted">lands about 1 in ${Math.max(1,Math.round(1/joint))} · BetLab's estimate of bet365's builder price</div></div><div class="lr lrb"><div><b class="pos" style="font-size:1.15em">${fracNice(price)}</b><div class="small muted">est.</div></div><button class="sm" onclick='addMany(${fx.id},${JSON.stringify(ids).replace(/'/g,"&#39;")})'>Add all</button></div></div>`:'')
+        +`<div class="btnrow" style="margin-top:6px">${b365Btn(fx.b365link,'football')}${copyBtn(betText(`${fx.home} v ${fx.away}`,fmtTime(fx.ts),pick.map(x=>x.m.label),price),pick.length>1?'Copy all '+pick.length:'Copy bet')}</div>`
         :'<div class="small muted">Nothing strong in this match.</div>'}</div>`}).join('')}</div>`;
 }
 

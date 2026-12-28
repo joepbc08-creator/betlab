@@ -36,7 +36,7 @@ async function nbaLoad(force){
     const ids=[...Array(30)].map((_,i)=>String(i+1)); // ESPN's 30 NBA team ids (its team list can't be read from a browser)
     const teams={};await Promise.all(ids.map(async id=>{try{teams[id]={g:await nbaTeamGames(id)}}catch{}}));
     const R=nbaRatings(teams);
-    let mo=null;if(S.moKey&&typeof moCall==='function'){try{mo=await moCall('/odds?site=com&league=NBA',15*60e3)}catch(e){moStatus.nba='❌ '+e.message}}
+    let mo=null;if(S.moKey&&typeof moCall==='function'){try{mo=await moCall('/odds?site=com&links=1&league=NBA',15*60e3)}catch(e){moStatus.nba='❌ '+e.message}}
     nba.games=evs.map(e=>nbaGame(e,teams,R,mo)).filter(Boolean).sort((a,b)=>a.ts-b.ts);nba.teams=teams;nba.at=Date.now();nba.err=null;
     if(mo)moStatus.nba=`✅ bet365 prices on ${nba.games.filter(g=>g.book==='bet365').length} games`;
   }catch(e){nba.err=String(e.message||e)}finally{nba.loading=null}})();
@@ -57,7 +57,7 @@ function nbaGame(e,teams,R,mo){
   // prices: bet365 (MoviOdds) first, else DraftKings from ESPN's scoreboard
   const pr={};let book=null;
   const mm=mo&&(mo.matches||[]).find(m=>!m.in_play&&Math.abs(Date.parse(m.kickoff_utc)/1000-ts)<4*3600&&teamMatch(m.home,g.hn)>0&&teamMatch(m.away,g.an)>0);
-  if(mm){book='bet365';for(const q of mm.quotes||[]){if(q.suspended||!(q.odds_dec>1))continue;const sd=teamMatch(q.side,g.hn)>0?'h':teamMatch(q.side,g.an)>0?'a':null,ln=String(q.line||''),lab=String(q.label||'').trim();
+  if(mm){book='bet365';g.b365link=mm.links?.prematch||mm.links?.match;for(const q of mm.quotes||[]){if(q.suspended||!(q.odds_dec>1))continue;const sd=teamMatch(q.side,g.hn)>0?'h':teamMatch(q.side,g.an)>0?'a':null,ln=String(q.line||''),lab=String(q.label||'').trim();
     if(/to win/i.test(ln)&&sd)pr['ML|'+sd]=q.odds_dec;
     else if(/^line$/i.test(ln)&&sd&&isFinite(parseFloat(lab)))pr[`SP|${sd}|${parseFloat(lab)}`]=q.odds_dec;
     else if(/total/i.test(ln)){const m=lab.match(/^(O|U|Over|Under)\s*([\d.]+)$/i);if(m)pr[`OU|${m[1][0].toUpperCase()}|${+m[2]}`]=q.odds_dec}}}
@@ -102,6 +102,7 @@ async function renderNba(){
     <div class="mteams">${esc(g.away)} ${rec(g.arec)} <span class="muted">@</span> ${esc(g.home)} ${rec(g.hrec)}</div>
     ${g.state!=='pre'?`<div class="pricebar"><div class="pbig">${g.as} – ${g.hs}</div></div>`:''}
     ${g.ph?`<div class="small" style="margin:-4px 0 8px">BetLab expects <b>${esc(g.away)} ${Math.round(g.pa)} – ${Math.round(g.ph)} ${esc(g.home)}</b> · ${esc(g.mu>0?g.home:g.away)} by ${Math.abs(g.mu).toFixed(1)}, total ${g.tot.toFixed(0)}${g.mkMu!=null?` · the price expects ${esc(g.mkMu>0?g.home:g.away)} by ${Math.abs(g.mkMu)}${g.trust.side?'':' <span class="warn">(far from BetLab: probably team news)</span>'}`:''}${g.b2b?.h?` · <span class="warn">${esc(g.home)} played last night</span>`:''}${g.b2b?.a?` · <span class="warn">${esc(g.away)} played last night</span>`:''}</div>`:''}
+    ${g.state==='pre'?`<div class="btnrow" style="margin:0 0 6px">${b365Btn(g.b365link,'nba')}</div>`:''}
     ${g.state==='pre'?((g.markets||[]).length?g.markets.map(m=>`<div class="lrow"><div class="ll">${m.ok&&m.edge>=0.03?'<span class="tag" style="margin:0 6px 0 0;background:#2a3313;color:var(--acc)">VALUE</span>':''}${esc(m.label)}<div class="small muted">BetLab ${pct(m.p)} · price says ${pct(m.mk)} · last 5 ${nbaH5(m.h5)}</div></div><div class="lr lrb"><div><b>${fracNice(m.odds)}</b><div class="small muted">${esc(m.book)}</div></div><button class="sm ghost" onclick="nbaTrack('${g.id}','${m.id}')">Track</button></div></div>`).join('')
       :`<div class="small muted">No prices yet. BetLab's chances: ${esc(g.home)} ${g.mu!=null?pct(Phi(g.mu/12.5)):'-'} to win.</div>`):''}
   </div>`).join('')||'<div class="card muted">No NBA games in the next day.</div>'}

@@ -221,6 +221,8 @@ details.howto{color:var(--mut);font-size:13px;margin:0 2px 12px}
 .ownbar .obtop{display:flex;justify-content:space-between;align-items:center}.ownbar .pbig{font-size:26px}
 .empty-state{text-align:center;padding:28px 18px}.empty-state .big-ic{font-size:40px}.empty-state button{margin-top:12px}
 .dbox .mteams{font-size:17px;margin-bottom:6px}
+a.b365btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;color:var(--tx);border:1px solid var(--line);border-radius:999px;padding:7px 12px;font-weight:600;font-size:13px}
+a.b365btn:first-child{color:var(--acc);border-color:var(--acc)}
 @media (max-width:700px){.ownbar{bottom:calc(84px + env(safe-area-inset-bottom))}}
 .set{margin-bottom:12px}.set label{font-weight:700;display:block;margin-bottom:4px}details.adv>summary{cursor:pointer;list-style:none}
 .dbox{background:var(--panel2);border-radius:16px;padding:12px;margin-bottom:10px}.dbox .lrow:first-of-type{border-top:0}
@@ -879,7 +881,10 @@ function renderSlip(){
   <div class="row2"><div><label>Bookmaker odds</label><input id="slipOdds" type="number" step="0.01" value="${prev||auto||''}" oninput="slipCalc()"></div>
   <div><label>Stake (£)</label><input id="slipStake" type="number" step="0.5" value="${S.unit}"></div></div>
   <div id="slipCalc" class="small muted" style="margin:6px 0"></div>
-  <button style="width:100%" onclick="placeSlip()">Track this bet</button>`;
+  <button style="width:100%" onclick="placeSlip()">Track this bet</button>
+  ${typeof b365Btn==='function'?(()=>{const byM=[...new Set(slip.map(l=>l.match))];const fx1=fixtures.find(f=>f.id===slip[0].eventId);
+    const txt=byM.map(m=>betText(m,'',slip.filter(l=>l.match===m).map(l=>l.label))).join('\n\n');
+    return `<div class="btnrow" style="margin-top:8px">${byM.length===1?b365Btn(fx1?.b365link,'football'):b365Btn(null,'football')}${copyBtn(txt,'Copy slip')}</div>`})():''}`;
   slipCalc();
 }
 function slipCalc(){const o=+$('#slipOdds')?.value;const c=$('#slipCalc');if(!c)return;if(!o){c.innerHTML='Enter the bookmaker price to see your edge';return}
@@ -1274,12 +1279,12 @@ $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
-<script src="extras.js?v=7"></script>
-<script src="builder.js?v=7"></script>
-<script src="af.js?v=7"></script>
-<script src="mo.js?v=7"></script>
-<script src="matchup.js?v=7"></script>
-<script src="nba.js?v=7"></script>
+<script src="extras.js?v=8"></script>
+<script src="builder.js?v=8"></script>
+<script src="af.js?v=8"></script>
+<script src="mo.js?v=8"></script>
+<script src="matchup.js?v=8"></script>
+<script src="nba.js?v=8"></script>
 <script>/* no pinch or double-tap zoom: it's an app */for(const ev of ['gesturestart','gesturechange'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});let _lt=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-_lt<300&&!e.target.closest('input,textarea,select'))e.preventDefault();_lt=n},{passive:false});</script>
 </body>
 </html>

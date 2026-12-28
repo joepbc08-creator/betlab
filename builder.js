@@ -32,7 +32,7 @@ function renderBigBuilders(){
         ${b.legs.map(m=>{const o=legOdds(m);return `<div class="lrow"><div class="ll">${esc(m.label)}${m.player?'<span class="tag">PLAYER</span>':''}<div class="small muted">Last 5 ${h5HTML(m.h5,fx)} · chance ${pct(m.pm)} · ${legNote(m,fx)}</div></div><div class="lr"><b>${fracNice(o.v)}</b><div class="small muted">${o.real?'bet365':'est.'}</div></div></div>`}).join('')}
         ${legsNote(b.legs)}
       </details>
-      <div class="btnrow"><button onclick="addBig(${fx.id})">Add to slip</button><button class="ghost" onclick="ownFromBig(${fx.id})">Edit</button><button class="ghost" onclick="bigAgain(${fx.id})">↻ Different legs</button></div></div>`}).join('')
+      <div class="btnrow" style="margin-bottom:6px">${b365Btn(fx.b365link,'football')}${copyBtn(betText(`${fx.home} v ${fx.away}`,fmtTime(fx.ts),b.legs.map(m=>m.label),b.est),'Copy builder')}</div><div class="btnrow"><button onclick="addBig(${fx.id})">Add to slip</button><button class="ghost" onclick="ownFromBig(${fx.id})">Edit</button><button class="ghost" onclick="bigAgain(${fx.id})">↻ Different legs</button></div></div>`}).join('')
   :'<div class="card muted">No matches for this filter.</div>'}`;
 }
 function ownFromBig(fxId){const fx=fixtures.find(f=>f.id===fxId);const b=fx&&bigBuilder(fx,bigT);if(!b)return;own={fx:fxId,ids:b.legs.map(l=>l.id)};store.set('own',own);ownCat='pop';setBMode('own')}
@@ -73,6 +73,7 @@ function renderOwn(el){
   <div style="height:${sel.length?130:20}px"></div>
   ${sel.length?`<div class="ownbar"><div class="obtop"><div><b>${sel.length} leg${sel.length>1?'s':''}</b> <span class="small muted">· lands ${oneIn(joint)}</span></div><div class="pbig">${fracNice(price)}</div></div>
     <div class="small muted one" style="margin:2px 0 8px">${sel.map(m=>esc(m.label)).join(' · ')}</div>
+    <div class="btnrow" style="margin-bottom:6px">${b365Btn(fx.b365link,'football')}${copyBtn(betText(`${fx.home} v ${fx.away}`,fmtTime(fx.ts),sel.map(m=>m.label),price),'Copy builder')}</div>
     <div class="btnrow"><button onclick="ownTrack()">Track this bet</button><button class="ghost" onclick="ownToSlip()">Add to slip</button><button class="ghost" onclick="own.ids=[];store.set('own',own);renderBigBuilders()">Clear</button></div></div>`:''}`;
 }
 function ownPick(id){own={fx:id,ids:id===own.fx?own.ids:[]};store.set('own',own);ownCat='pop';renderBigBuilders();window.scrollTo(0,0)}
@@ -124,7 +125,7 @@ function renderPicks(){
           <div class="small muted">Last 5: ${h5HTML(m.h5,fx)} · BetLab ${pct(t==='val'?m.p:m.pm)}${t==='val'?` · <span class="pos">+${(m.edge*100).toFixed(0)}% value</span>`:''}</div></div>
           <div class="lr lrb"><div><b>${m.odds?fracNice(m.odds):'<span class="small muted">est. </span>'+fracNice(0.92/m.pm)}</b>${m.odds&&m.book?`<div class="small muted">${esc(m.book)}</div>`:''}</div><button class="sm addb" onclick="addToSlip(${fx.id},'${m.id.replace(/'/g,"\\'")}')">+</button></div></div>`).join('')
         :'<div class="muted small">No bet here stands out.</div>'}
-      <div class="btnrow">${rows.length>4?`<button class="ghost sm" onclick="picksMore.has(${fx.id})?picksMore.delete(${fx.id}):picksMore.add(${fx.id});renderPicks()">${picksMore.has(fx.id)?'Show fewer':`Show all ${rows.length}`}</button>`:''}
+      <div class="btnrow">${b365Btn(fx.b365link,'football')}${rows.length>4?`<button class="ghost sm" onclick="picksMore.has(${fx.id})?picksMore.delete(${fx.id}):picksMore.add(${fx.id});renderPicks()">${picksMore.has(fx.id)?'Show fewer':`Show all ${rows.length}`}</button>`:''}
         <button class="ghost sm" onclick="own={fx:${fx.id},ids:[]};store.set('own',own);bMode='own';document.querySelector('[data-t=big]').click()">Build a bet on this match</button></div></div>`}).join('')
   :'<div class="card muted">No matches for this filter.</div>'}`;
 }

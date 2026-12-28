@@ -41,12 +41,12 @@ function moSoccerMap(fx,mm,quotes){
 async function loadMoFootball(list){
   if(!S.moKey)return 0;
   const names=[...new Set(list.map(f=>MO_LEAGUES[f.lid]).filter(Boolean))];if(!names.length)return 0;
-  let js;try{js=await moCall(`/odds?site=com&sport=soccer&league=${encodeURIComponent(names.join(','))}`,15*60e3)}
+  let js;try{js=await moCall(`/odds?site=com&links=1&sport=soccer&league=${encodeURIComponent(names.join(','))}`,15*60e3)}
   catch(e){console.warn('MoviOdds football',e.message);moStatus.football='❌ '+e.message;return 0}
   let n=0,m=0;
   for(const mm of js.matches||[]){if(mm.in_play)continue;
     const fx=findFixture(mm.home,mm.away,null,mm.kickoff_utc);if(!fx)continue;m++;
-    const mp=moSoccerMap(fx,mm,mm.quotes||[]);fx.b365=fx.b365||{};
+    const mp=moSoccerMap(fx,mm,mm.quotes||[]);fx.b365=fx.b365||{};const lk=mm.links?.prematch||mm.links?.match;if(lk&&/^https:\/\/[a-z.]*bet365\.[a-z.]+\//.test(lk))fx.b365link=lk;
     for(const [id,o] of Object.entries(mp)){fx.b365[id]={odds:o,src:'bet365 (MoviOdds)',at:mm.polled_at};n++}}
   moStatus.football=`✅ ${n} bet365 prices on ${m} of ${(js.matches||[]).length} matches`;
   return n;
@@ -85,3 +85,16 @@ async function moTest(){
   L.push(`<span class="muted">Used ${moUse().n} of BetLab's ${MO_DAY_CAP} a day. Saved. Tap ↻ Scan to load the prices.</span>`);
   out.innerHTML=L.join('<br>');
 }
+
+/* ---------- Open in bet365 + Copy bet ----------
+   bet365 has no link that puts a bet in your slip (MoviOdds says so too), so: open the exact match page
+   (a MoviOdds link, when your key has matched the game), else bet365's page for that sport, and copy the legs to tick off. */
+const B365_HOME={football:'https://www.bet365.com/#/AS/B1/',racing:'https://www.bet365.com/#/AS/B2/',nba:'https://www.bet365.com/#/AS/B18/'};
+function b365Btn(link,sport,cls='sm ghost'){const u=link||B365_HOME[sport]||'https://www.bet365.com/';
+  return `<a class="b365btn ${cls}" href="${esc(u)}" target="_blank" rel="noopener">${link?'Open in bet365 ↗':'bet365 ↗'}</a>`}
+const copyStore={};let copyN=0;
+function copyBtn(text,label='Copy bet'){const k='c'+(++copyN);copyStore[k]=text;return `<button class="sm ghost" onclick="copyBet('${k}')">📋 ${label}</button>`}
+async function copyBet(k){const t=copyStore[k];if(!t)return;
+  try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch{}a.remove()}
+  toast('Copied: paste it in Notes, or tick the legs off in bet365')}
+function betText(match,when,legs,price){return `${match}${when?' · '+when:''}\n${legs.map((l,i)=>`${legs.length>1?(i+1)+'. ':''}${l}`).join('\n')}${price?`\nBetLab price: about ${fracNice(price)}${legs.length>1?' (Bet Builder)':''}`:''}`}
