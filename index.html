@@ -1279,12 +1279,12 @@ $('#scanBtn').onclick=scan;
 let timer=null;function restartTimer(){clearInterval(timer);timer=setInterval(()=>{refreshBets();loadLive()},Math.max(20,S.refresh)*1000)}
 renderChips();renderAll();renderSettings();refreshBets();loadLive();restartTimer();
 </script>
-<script src="extras.js?v=9"></script>
-<script src="builder.js?v=9"></script>
-<script src="af.js?v=9"></script>
-<script src="mo.js?v=9"></script>
-<script src="matchup.js?v=9"></script>
-<script src="nba.js?v=9"></script>
+<script src="extras.js?v=10"></script>
+<script src="builder.js?v=10"></script>
+<script src="af.js?v=10"></script>
+<script src="mo.js?v=10"></script>
+<script src="matchup.js?v=10"></script>
+<script src="nba.js?v=10"></script>
 <script>/* no pinch or double-tap zoom: it's an app */for(const ev of ['gesturestart','gesturechange'])document.addEventListener(ev,e=>e.preventDefault(),{passive:false});let _lt=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-_lt<300&&!e.target.closest('input,textarea,select'))e.preventDefault();_lt=n},{passive:false});</script>
 </body>
 </html>

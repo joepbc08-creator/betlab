@@ -480,9 +480,9 @@ async function renderRecord(){
   <div class="card small muted"><h3>How BetLab picks its own bets</h3><ul>
     <li>Picked automatically every morning from 8am UK on GitHub, before kick-off, and saved with the time. A pick is never changed or deleted once made. Results are settled automatically from ESPN and Sporting Life.</li>
     <li><b>New rules from 30 December</b>, after the first 43 bets lost £81: racing win bets had won 2 of 14 and long-odds DraftKings wins in League One and Two 1 of 7, so both stopped. Fewer, shorter-priced bets now.</li>
-    <li><b>Football:</b> up to 6 a day, one per match. A real bet365 price at odds 1.40 to 3.00 that BetLab beats by 3% to 20% (a bigger gap usually means the model is missing something), no anytime-scorer bets; or a DraftKings price (from ESPN) in the top leagues only, at odds 1.50 to 2.60, beaten by 4% to 15%. Every bet must have landed in 3+ of the last 5 games.</li>
+    <li><b>Football "bankers" (from 30 December):</b> picked about an hour before kick-off, once the line-ups are out. Only short prices (1.40 to 1.85) in the top leagues, and only if ALL of these hold: it landed in 70%+ of this season's games (home side's home games, away side's away games), it landed in 4+ of the last 5 for every team involved, BetLab's own model gives it 60%+ and agrees with the price, and a side backed to win is higher on the table with no key attacker missing. Most matches fail, so some days have none. Up to 6 a day, one per match.</li>
     <li><b>Racing:</b> no win bets. Up to 4 "finish in the places" bets (the place part of each-way odds), only where the place terms are 1/5 of the odds.</li>
-    <li><b>NBA:</b> up to 2 bets a day, one per game, where BetLab's chance beats the price by 4%+ at odds 1.50 to 3.50.</li>
+    <li><b>NBA:</b> up to 2 bets a day, one per game, at short prices (1.40 to 1.90) where BetLab's own model gives 60%+ and agrees with the price.</li>
     <li>£${stake} on every bet. Profit is after stakes. If a price has moved by the time you bet, your own result will differ.</li>
     <li>Judge it after 100+ bets, not one weekend. A short run can look great or terrible by luck alone.</li></ul></div>`};
   paint();

@@ -11,11 +11,16 @@ import { createRequire } from 'node:module';
 const OUT = process.argv[2] || 'out';
 const CHECK = process.argv.includes('--check');
 const FILE = path.join(OUT, 'ledger.json');
-const RULES = 5; // bump when the picking rules change: the day is topped up with new picks for events not yet started
+const RULES = 6; // bump when the picking rules change: the day is topped up with new picks for events not yet started
 // Rules 5 (30 Dec 2026), from BetLab's first 43 settled bets: racing win bets 2 of 14 (-£36), DraftKings longshot wins
 // in League One/Two 1 of 7 (-£25), place bets at 1/5 terms about break-even. So: no racing win bets, no outsiders,
 // top leagues only for DraftKings prices, a cap on 'too good to be true' edges (that's the model being wrong), fewer bets.
+// Rules 6 (30 Dec 2026): "bankers". Football bets are picked about an hour before kick-off, once line-ups are out,
+// at short prices (1.40 to 1.85), only where the bet landed in most of this season's games AND 4+ of the last 5,
+// BetLab's model agrees with the price, and (for a side to win) the side is higher on the table with no key player missing.
 const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 6, MAX_PER_MATCH = 1, MAX_RACING = 0, MAX_PLACE = 4, MAX_WIN_ODDS = 6, MAX_NBA = 2;
+const TOP_SLUGS = { 17: 'eng.1', 18: 'eng.2', 8: 'esp.1', 35: 'ger.1', 34: 'fra.1', 36: 'sco.1' };
+const WIN_FROM = 35 * 60, WIN_TO = process.env.BETLAB_WIDE ? 40 * 3600 : 160 * 60; // BETLAB_WIDE: testing only // a match is looked at when it kicks off 35 to 160 minutes from now
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 const ledger = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : { stake: STAKE, started: null, days: {}, picks: [] };
@@ -26,12 +31,22 @@ const now = Date.now() / 1000;
 const OPEN = p => !['won', 'lost', 'void'].includes(p.status);
 // football is checked from about 2 hours after kick-off, races from 15 minutes after the off
 const due = p => OPEN(p) && now > p.ts + (p.sport === 'racing' ? 15 * 60 : 115 * 60);
-const needPick = (!ledger.days[today] || (ledger.days[today].rules || 1) < RULES) && hour >= PICK_FROM_HOUR && hour < 21;
+const morning = (!ledger.days[today] || (ledger.days[today].rules || 1) < RULES) && hour >= PICK_FROM_HOUR && hour < 21;
+// a top-league match kicking off soon that hasn't had its final look yet
+let soon = [];
+if (hour >= 9 && hour < 23) {
+  const ymd = today.replace(/-/g, ''), seen = new Set(ledger.days[today]?.fbSeen || []);
+  for (const slug of Object.values(TOP_SLUGS)) {
+    try { const js = await (await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/scoreboard?dates=${ymd}`, { signal: AbortSignal.timeout(20000) })).json();
+      for (const e of js.events || []) { const t = Date.parse(e.date) / 1000; if (t - now > WIN_FROM && t - now < WIN_TO && !seen.has(+e.id)) soon.push(+e.id); } } catch { }
+  }
+}
+const needPick = morning || soon.length > 0;
 const needSettle = ledger.picks.some(due);
 
 if (CHECK) {
   const run = needPick || needSettle;
-  console.log({ today, hour, needPick, needSettle, run });
+  console.log({ today, hour, morning, soon, needPick, needSettle, run });
   if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `run=${run}\n`);
   process.exit(0);
 }
@@ -61,7 +76,7 @@ await page.route(/raw\.githubusercontent\.com/, route => {
 });
 await page.route(/the-odds-api\.com/, route => route.abort());
 // MO_KEY (a GitHub secret, optional): bet365 prices from MoviOdds for football, horse racing and the NBA
-await page.addInitScript((mo) => localStorage.setItem('bl_settings', JSON.stringify({ source: 'espn', days: 1, players: true, book: 'bet365', moKey: mo })), process.env.MO_KEY || '');
+await page.addInitScript((mo) => localStorage.setItem('bl_settings', JSON.stringify({ source: 'espn', days: 1, players: true, book: 'bet365', moKey: mo, leagues: [17, 18, 8, 35, 34, 36], lg2: 1 })), process.env.MO_KEY || '');
 await page.goto('http://localhost:8791/');
 await page.evaluate(() => loadFeed(true));
 
@@ -101,8 +116,37 @@ if (needPick) {
   await page.waitForFunction(() => /^(Scanned|No fixtures|Scan failed)/.test(document.querySelector('#status').textContent), null, { timeout: 20 * 60e3 });
   const status = await page.textContent('#status');console.log('scan:', status);
   if (/Scan failed/.test(status)) throw new Error('scan failed: ' + status);
-  await page.evaluate(async () => { try { await nbaLoad(true); window.__nbaVal = nbaValue().map(({ g, m }) => ({ g: { id: g.id, ts: g.ts, home: g.home, away: g.away, ph: g.ph, pa: g.pa }, m })); } catch (e) { window.__nbaVal = []; } });
-  const picks = await page.evaluate(({ today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, MAX_NBA, STAKE }) => {
+  if (morning) await page.evaluate(async () => { try { await nbaLoad(true); window.__nbaVal = nbaValue().map(({ g, m }) => ({ g: { id: g.id, ts: g.ts, home: g.home, away: g.away, ph: g.ph, pa: g.pa }, m })); } catch (e) { window.__nbaVal = []; } });
+  // this season's results for every team (ESPN schedules, already cached by the scan): the venue-specific record
+  await page.evaluate(async (slugs) => {
+    window.__season = {};
+    const ids = new Set(fixtures.filter(f => slugs[f.lid]).flatMap(f => [[f.ht.id, f.lid], [f.at.id, f.lid]].map(x => x.join(':'))));
+    await Promise.all([...ids].map(async k => { const [id, lid] = k.split(':').map(Number);
+      try { const js = await api(`${ESPN}/${slugs[lid]}/teams/${id}/schedule`, 30 * 60e3);
+        window.__season[id] = (js?.events || []).map(e => espnEvent(e, lid)).filter(e => e.status?.type === 'finished').map(e => { const h = e.homeTeam.id === id;
+          return { home: h, gf: h ? e.homeScore.current : e.awayScore.current, ga: h ? e.awayScore.current : e.homeScore.current }; }); } catch { } }));
+    // how often a bet would have landed this season: the home side's home games and the away side's away games
+    window.seasonRate = (fx, id) => {
+      const p = id.split('|'), H = (window.__season[fx.ht.id] || []).filter(r => r.home), A = (window.__season[fx.at.id] || []).filter(r => !r.home);
+      const rate = (rows, f) => { const n = rows.filter(r => f(r) !== null).length; return n ? { k: rows.filter(r => f(r) === true).length, n } : null; };
+      let tests = [];
+      if (p[0] === 'RES') tests = [[p[1] === 'h' ? H : A, r => r.gf > r.ga, p[1] === 'h' ? `${fx.home} won` : `${fx.away} won`, p[1] === 'h' ? 'home' : 'away']];
+      else if (p[0] === 'DNB') tests = [[p[1] === 'h' ? H : A, r => r.gf === r.ga ? null : r.gf > r.ga, p[1] === 'h' ? `${fx.home} won` : `${fx.away} won`, p[1] === 'h' ? 'home games they didn\'t draw' : 'away games they didn\'t draw']];
+      else if (p[0] === 'DC') tests = [[p[1] === '1X' ? H : A, r => r.gf >= r.ga, p[1] === '1X' ? `${fx.home} unbeaten` : `${fx.away} unbeaten`, p[1] === '1X' ? 'home' : 'away']];
+      else if (p[0] === 'BTTS') { const f = r => (r.gf > 0 && r.ga > 0) === (p[1] === 'Y'); tests = [[H, f, `Happened in ${fx.home}'s`, 'home'], [A, f, `${fx.away}'s`, 'away']]; }
+      else if (p[0] === 'TOT') { const l = +p[3], f = r => p[2] === 'O' ? r.gf + r.ga > l : r.gf + r.ga < l; tests = [[H, f, `Happened in ${fx.home}'s`, 'home'], [A, f, `${fx.away}'s`, 'away']]; }
+      else if (p[0] === 'TEAM') { const l = +p[4], f = r => p[3] === 'O' ? r.gf > l : r.gf < l; tests = [[p[1] === 'h' ? H : A, f, p[1] === 'h' ? `Happened in ${fx.home}'s` : `Happened in ${fx.away}'s`, p[1] === 'h' ? 'home' : 'away']]; }
+      else return null;
+      const res = tests.map(([rows, f, who, where]) => ({ r: rate(rows, f), who, where }));
+      if (res.some(x => !x.r || x.r.n < 6)) return null;
+      const ok = res.length === 1 ? res[0].r.k / res[0].r.n >= 0.7 : res.every(x => x.r.k / x.r.n >= 0.65);
+      const text = res.map(x => `${x.who} ${x.r.k} of ${x.r.n} ${x.where} games this season`).join(', ');
+      return { ok, rate: Math.min(...res.map(x => x.r.k / x.r.n)), text };
+    };
+  }, TOP_SLUGS);
+  const TODAY_FB = ledger.picks.filter(p => p.day === today && p.sport === 'football' && (p.rules || 0) >= 6).length;
+  const picks = await page.evaluate(({ today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, MAX_NBA, STAKE, WIN_FROM, WIN_TO, TODAY_FB, MORNING }) => {
+    const TOP = new Set([17, 18, 8, 35, 34, 36]);
     const dayOf = ts => new Date(ts * 1000).toLocaleDateString('en-CA');
     const said = (h, fx) => {
       if (!h) return null;
@@ -110,29 +154,43 @@ if (needPick) {
       return ['h', 'a'].filter(k => h[k]).map(k => `${h[k][0]} of ${k === 'h' ? fx.home : fx.away}'s last ${h[k][1]}`).join(', ').replace(/^/, 'Landed in ');
     };
     const out = [], per = {};
-    // The rule: a real bet365 price, BetLab's chance (model blended with that price) beats the price by 1.5%+,
-    // and it landed in at least 3 of the last 5 (each team, or the player). Odds 1.25 to 6.00.
-    const vp = fixtures.filter(fx => fx.markets && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
-      .flatMap(fx => fx.markets.filter(m => m.b365 && m.b365 >= 1.4 && m.b365 <= 3 && m.p * m.b365 - 1 >= 0.03 && m.p * m.b365 - 1 <= 0.2 && !/^PL\|.*\|g\|/.test(m.id) && (!m.h5 || m.h5.rate >= 0.6)).map(m => ({ fx, m: { ...m, odds: m.b365, book: 'bet365', edge: m.p * m.b365 - 1 } })))
-      .sort((a, b) => (b.m.edge + 0.1 * (b.m.h5?.rate ?? 0.5)) - (a.m.edge + 0.1 * (a.m.h5?.rate ?? 0.5)));
-    // Rules 3: bet365 prices are rare, so results and goals lines priced by DraftKings (ESPN's feed) count too,
-    // with a stricter bar: 4%+ better than the price, odds 1.40 to 4.00, and landed in 3+ of the last 5.
-    const seenFx = new Set(vp.map(x => x.fx.id + x.m.fam));
-    const TOP = new Set([17, 18, 8, 35, 34, 36]);
-    const dk = fixtures.filter(fx => fx.markets && fx.odds && TOP.has(fx.lid) && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
-      .flatMap(fx => fx.markets.filter(m => !m.b365 && fx.odds[m.id] && /^(RES|TOT\|g)\|/.test(m.id)).map(m => ({ fx, m: { ...m, odds: fx.odds[m.id], book: 'DraftKings (via ESPN)', edge: m.p * fx.odds[m.id] - 1 } })))
-      .filter(({ fx, m }) => m.odds >= 1.5 && m.odds <= 2.6 && m.edge >= 0.04 && m.edge <= 0.15 && (!m.h5 || m.h5.rate >= 0.6) && !seenFx.has(fx.id + m.fam))
-      .sort((a, b) => b.m.edge - a.m.edge);
-    vp.push(...dk);
-    for (const { fx, m } of vp) {
-      if (out.length >= MAX_FOOTBALL || (per[fx.id] = (per[fx.id] || 0) + 1) > MAX_PER_MATCH) continue;
+    // ---- football bankers ----
+    const nowS = Date.now() / 1000, fbSeen = [];
+    const cands = [];
+    for (const fx of fixtures) {
+      if (!fx.markets || dayOf(fx.ts) !== today || !TOP.has(fx.lid)) continue;
+      const dt = fx.ts - nowS; if (dt < WIN_FROM || dt > WIN_TO) continue;
+      if (!fx.xi && dt > 75 * 60 && WIN_TO <= 160 * 60) continue; // wait for the line-ups
+      fbSeen.push(fx.id);
+      for (const m of fx.markets) {
+        if (!/^(RES\|[ha]|DC\|(1X|X2)|DNB\|[ha]|BTTS\||TOT\|g\||TEAM\|[ha]\|g\|)/.test(m.id)) continue;
+        const odds = m.b365 || fx.odds?.[m.id]; if (!odds || odds < 1.4 || odds > 1.85) continue;
+        const book = m.b365 ? 'bet365' : 'DraftKings (via ESPN)';
+        const edge = m.p * odds - 1;
+        if (m.pm < 0.6 || m.p < 0.6 || edge < 0) continue; // BetLab's own model must agree with the price, and give it 60%+
+        const h = m.h5, l5 = !h ? 0 : h.p ? h.p[0] / h.p[1] : Math.min(...['h', 'a'].filter(k => h[k]).map(k => h[k][0] / h[k][1]));
+        if (l5 < 0.8) continue;                        // 4+ of the last 5, for every team involved
+        const sr = seasonRate(fx, m.id); if (!sr || !sr.ok) continue; // most of this season's games
+        const tab = fx.tab || {}, side = /^(RES|DNB)\|h|^DC\|1X/.test(m.id) ? 'h' : /^(RES|DNB)\|a|^DC\|X2/.test(m.id) ? 'a' : null;
+        if (side) { const me = tab[side], op = tab[side === 'h' ? 'a' : 'h']; if (!me || !op || me.rank >= op.rank) continue; // higher on the table
+          if (fx.mu?.miss?.[side]?.length) continue; }   // a key attacker not starting
+        const ord = n => n + (['th', 'st', 'nd', 'rd'][n % 10 > 3 || [11, 12, 13].includes(n % 100) ? 0 : n % 10]);
+        const why = [sr.text, said(m.h5, fx), `BetLab gives it ${Math.round(m.p * 100)}%, the ${book} price says ${Math.round(100 / odds)}%`,
+          tab.h && tab.a ? `${fx.home} ${ord(tab.h.rank)} v ${fx.away} ${ord(tab.a.rank)}` : null, fx.xi ? 'Line-ups checked' : 'Line-ups not out yet'].filter(Boolean);
+        cands.push({ fx, m: { ...m, odds, book, edge }, why, score: sr.rate + l5 * 0.5 + m.pm });
+      }
+    }
+    window.__fbSeen = fbSeen;
+    cands.sort((a, b) => b.score - a.score);
+    for (const { fx, m, why } of cands) {
+      if (out.length >= MAX_FOOTBALL - TODAY_FB || (per[fx.id] = (per[fx.id] || 0) + 1) > MAX_PER_MATCH) continue;
       out.push({
         id: `${today}-f-${fx.id}-${m.id}`, day: today, sport: 'football', ts: fx.ts, league: fx.league, match: `${fx.home} v ${fx.away}`,
-        bet: m.label, odds: m.odds, book: m.book, stake: STAKE, status: 'pending',
-        why: [said(m.h5, fx), `BetLab gives it ${Math.round(m.p * 100)}%, the ${m.book} price says ${Math.round(100 / m.odds)}%`, m.b365src ? `Price quoted by ${m.b365src}` : null].filter(Boolean),
+        bet: m.label, odds: +m.odds.toFixed(2), book: m.book, stake: STAKE, status: 'pending', why,
         leg: { eventId: fx.id, mid: m.id, label: m.label, names: { home: fx.home, away: fx.away }, match: `${fx.home} v ${fx.away}`, ts: fx.ts },
       });
     }
+    if (!MORNING) return out;
     // bet365 prices tipsters quoted for horses, when there are any
     const hq = new Map();
     for (const t of feed.tips?.tips || []) if (t.sport === 'racing' && /bet365/i.test(t.bookie || '')) for (const l of t.legs) {
@@ -151,19 +209,20 @@ if (needPick) {
     };
     const winH = races.flatMap(r => r.order.filter(x => x.rating === 'A' && x.dec && x.dec <= MAX_WIN_ODDS).map(x => ({ r, x }))).sort((a, b) => b.x.edge - a.x.edge).slice(0, MAX_RACING);
     const topH = races.flatMap(r => r.order.filter(x => x.top && x.placeDec >= 1.3 && r.terms.frac >= 0.2).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
-    // NBA: BetLab's chance (model blended 40/60 with the price) beats the price by 4%+, odds 1.50 to 3.50, one bet a game, up to 4 a day
-    for (const { g, m } of (window.__nbaVal || []).filter(({ g, m }) => m.ok !== false && g.ts < Date.now() / 1000 + 20 * 3600 && m.edge >= 0.04 && m.odds >= 1.5 && m.odds <= 3.5).filter((x, i, a) => a.findIndex(y => y.g.id === x.g.id) === i).slice(0, MAX_NBA))
+    // NBA: short prices (1.40 to 1.90) where BetLab's own model gives 60%+ and its blended chance beats the price; one a game, 2 a day
+    for (const { g, m } of (window.__nbaVal || []).filter(({ g, m }) => m.ok !== false && g.ts < Date.now() / 1000 + 20 * 3600 && m.edge >= 0.01 && m.pm >= 0.6 && m.odds >= 1.4 && m.odds <= 1.9).filter((x, i, a) => a.findIndex(y => y.g.id === x.g.id) === i).slice(0, MAX_NBA))
       out.push({ id: `${today}-b-${g.id}-${m.id}`, day: today, sport: 'basketball', ts: g.ts, league: 'NBA', match: `${g.away} @ ${g.home}`, bet: m.label, odds: +m.odds.toFixed(2), book: m.book, stake: STAKE, status: 'pending',
         why: [`BetLab gives it ${Math.round(m.p * 100)}%, the ${m.book} price says ${Math.round(100 / m.odds)}%`, `BetLab expects ${g.away} ${Math.round(g.pa)}-${Math.round(g.ph)} ${g.home}`],
         leg: { kind: 'nba', id: g.id, mid: m.id, label: m.label, home: g.home, away: g.away, match: `${g.away} @ ${g.home}`, ts: g.ts } });
     for (const { r, x } of winH) out.push(rp(r, x, 'win'));
     for (const { r, x } of topH) out.push(rp(r, x, 'place'));
     return out;
-  }, { today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, MAX_NBA, STAKE });
+  }, { today, MAX_FOOTBALL, MAX_PER_MATCH, MAX_RACING, MAX_PLACE, MAX_WIN_ODDS, MAX_NBA, STAKE, WIN_FROM, WIN_TO, TODAY_FB, MORNING: morning });
   const pickedAt = new Date().toISOString();
   const added = picks.filter(p => !ledger.picks.some(x => x.id === p.id || (x.day === today && x.match === p.match && x.bet === p.bet) || (p.sport === 'basketball' && x.leg?.kind === 'nba' && x.leg.id === p.leg.id)));
   for (const p of added) ledger.picks.push({ ...p, pickedAt, rules: RULES });
-  ledger.days[today] = { ...(ledger.days[today] || {}), pickedAt: ledger.days[today]?.pickedAt || pickedAt, n: ledger.picks.filter(p => p.day === today).length, scan: status, rules: RULES };
+  const fbSeen = await page.evaluate(() => window.__fbSeen || []);
+  ledger.days[today] = { ...(ledger.days[today] || {}), fbSeen: [...new Set([...(ledger.days[today]?.fbSeen || []), ...fbSeen])], pickedAt: ledger.days[today]?.pickedAt || pickedAt, n: ledger.picks.filter(p => p.day === today).length, scan: status, rules: RULES };
   ledger.started = ledger.started || today;
   console.log('picked', picks.map(p => `${p.match}: ${p.bet} @${p.odds}`));
 }
