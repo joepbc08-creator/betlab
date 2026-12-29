@@ -222,7 +222,9 @@ if (needPick) {
   const added = picks.filter(p => !ledger.picks.some(x => x.id === p.id || (x.day === today && x.match === p.match && x.bet === p.bet) || (p.sport === 'basketball' && x.leg?.kind === 'nba' && x.leg.id === p.leg.id)));
   for (const p of added) ledger.picks.push({ ...p, pickedAt, rules: RULES });
   const fbSeen = await page.evaluate(() => window.__fbSeen || []);
-  ledger.days[today] = { ...(ledger.days[today] || {}), fbSeen: [...new Set([...(ledger.days[today]?.fbSeen || []), ...fbSeen])], pickedAt: ledger.days[today]?.pickedAt || pickedAt, n: ledger.picks.filter(p => p.day === today).length, scan: status, rules: RULES };
+  // whether the MO_KEY secret works (never the key itself): e.g. '✅ 40 bet365 prices on 6 of 9 matches'
+  const mo = await page.evaluate(() => typeof moStatus === 'object' ? { ...moStatus } : null).catch(() => null);
+  ledger.days[today] = { ...(ledger.days[today] || {}), fbSeen: [...new Set([...(ledger.days[today]?.fbSeen || []), ...fbSeen])], mo: process.env.MO_KEY ? (mo || {}) : 'no MO_KEY secret', pickedAt: ledger.days[today]?.pickedAt || pickedAt, n: ledger.picks.filter(p => p.day === today).length, scan: status, rules: RULES };
   ledger.started = ledger.started || today;
   console.log('picked', picks.map(p => `${p.match}: ${p.bet} @${p.odds}`));
 }
