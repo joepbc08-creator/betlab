@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['scripts/fetch-data.mjs', 'scripts/daily-bets.mjs', 'scripts/tipster-record.mjs', '.github/workflows/fetch-data.yml']
+    paths: ['scripts/fetch-data.mjs', 'scripts/daily-bets.mjs', 'scripts/mo-check.mjs', 'scripts/tipster-record.mjs', '.github/workflows/fetch-data.yml']
 permissions:
   contents: write
 concurrency:
@@ -29,6 +29,7 @@ jobs:
           git fetch -q --depth=1 origin data
           git show FETCH_HEAD:ledger.json > out/ledger.json 2>/dev/null || rm -f out/ledger.json
           git show FETCH_HEAD:tipsters.json > out/tipsters.json 2>/dev/null || rm -f out/tipsters.json
+          git show FETCH_HEAD:mo-status.json > out/mo-status.json 2>/dev/null || rm -f out/mo-status.json
       - name: Save and settle tipster tips
         continue-on-error: true
         run: node scripts/tipster-record.mjs out
@@ -44,6 +45,12 @@ jobs:
         env:
           MO_KEY: ${{ secrets.MO_KEY }}
         run: node scripts/daily-bets.mjs out
+      - name: Test the MoviOdds key (status only, never the key)
+        if: github.event_name != 'schedule'
+        continue-on-error: true
+        env:
+          MO_KEY: ${{ secrets.MO_KEY }}
+        run: node scripts/mo-check.mjs out
       - name: Publish to the data branch
         run: |
           cd out
