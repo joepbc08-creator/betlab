@@ -11,8 +11,11 @@ import { createRequire } from 'node:module';
 const OUT = process.argv[2] || 'out';
 const CHECK = process.argv.includes('--check');
 const FILE = path.join(OUT, 'ledger.json');
-const RULES = 4; // bump when the picking rules change: the day is topped up with new picks for events not yet started
-const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 12, MAX_PER_MATCH = 2, MAX_RACING = 3, MAX_PLACE = 6, MAX_WIN_ODDS = 6, MAX_NBA = 4;
+const RULES = 5; // bump when the picking rules change: the day is topped up with new picks for events not yet started
+// Rules 5 (30 Dec 2026), from BetLab's first 43 settled bets: racing win bets 2 of 14 (-£36), DraftKings longshot wins
+// in League One/Two 1 of 7 (-£25), place bets at 1/5 terms about break-even. So: no racing win bets, no outsiders,
+// top leagues only for DraftKings prices, a cap on 'too good to be true' edges (that's the model being wrong), fewer bets.
+const STAKE = 5, PICK_FROM_HOUR = 8, MAX_FOOTBALL = 6, MAX_PER_MATCH = 1, MAX_RACING = 0, MAX_PLACE = 4, MAX_WIN_ODDS = 6, MAX_NBA = 2;
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
 const ledger = fs.existsSync(FILE) ? JSON.parse(fs.readFileSync(FILE, 'utf8')) : { stake: STAKE, started: null, days: {}, picks: [] };
@@ -110,14 +113,15 @@ if (needPick) {
     // The rule: a real bet365 price, BetLab's chance (model blended with that price) beats the price by 1.5%+,
     // and it landed in at least 3 of the last 5 (each team, or the player). Odds 1.25 to 6.00.
     const vp = fixtures.filter(fx => fx.markets && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
-      .flatMap(fx => fx.markets.filter(m => m.b365 && m.b365 >= 1.25 && m.b365 <= 6 && m.p * m.b365 - 1 >= 0.015 && (!m.h5 || m.h5.rate >= 0.6)).map(m => ({ fx, m: { ...m, odds: m.b365, book: 'bet365', edge: m.p * m.b365 - 1 } })))
+      .flatMap(fx => fx.markets.filter(m => m.b365 && m.b365 >= 1.4 && m.b365 <= 3 && m.p * m.b365 - 1 >= 0.03 && m.p * m.b365 - 1 <= 0.2 && !/^PL\|.*\|g\|/.test(m.id) && (!m.h5 || m.h5.rate >= 0.6)).map(m => ({ fx, m: { ...m, odds: m.b365, book: 'bet365', edge: m.p * m.b365 - 1 } })))
       .sort((a, b) => (b.m.edge + 0.1 * (b.m.h5?.rate ?? 0.5)) - (a.m.edge + 0.1 * (a.m.h5?.rate ?? 0.5)));
     // Rules 3: bet365 prices are rare, so results and goals lines priced by DraftKings (ESPN's feed) count too,
     // with a stricter bar: 4%+ better than the price, odds 1.40 to 4.00, and landed in 3+ of the last 5.
     const seenFx = new Set(vp.map(x => x.fx.id + x.m.fam));
-    const dk = fixtures.filter(fx => fx.markets && fx.odds && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
+    const TOP = new Set([17, 18, 8, 35, 34, 36]);
+    const dk = fixtures.filter(fx => fx.markets && fx.odds && TOP.has(fx.lid) && dayOf(fx.ts) === today && fx.ts > Date.now() / 1000 + 600)
       .flatMap(fx => fx.markets.filter(m => !m.b365 && fx.odds[m.id] && /^(RES|TOT\|g)\|/.test(m.id)).map(m => ({ fx, m: { ...m, odds: fx.odds[m.id], book: 'DraftKings (via ESPN)', edge: m.p * fx.odds[m.id] - 1 } })))
-      .filter(({ fx, m }) => m.odds >= 1.4 && m.odds <= 4 && m.edge >= 0.04 && (!m.h5 || m.h5.rate >= 0.6) && !seenFx.has(fx.id + m.fam))
+      .filter(({ fx, m }) => m.odds >= 1.5 && m.odds <= 2.6 && m.edge >= 0.04 && m.edge <= 0.15 && (!m.h5 || m.h5.rate >= 0.6) && !seenFx.has(fx.id + m.fam))
       .sort((a, b) => b.m.edge - a.m.edge);
     vp.push(...dk);
     for (const { fx, m } of vp) {
@@ -146,7 +150,7 @@ if (needPick) {
       };
     };
     const winH = races.flatMap(r => r.order.filter(x => x.rating === 'A' && x.dec && x.dec <= MAX_WIN_ODDS).map(x => ({ r, x }))).sort((a, b) => b.x.edge - a.x.edge).slice(0, MAX_RACING);
-    const topH = races.flatMap(r => r.order.filter(x => x.top && x.rating !== 'A' && x.placeDec >= 1.3).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
+    const topH = races.flatMap(r => r.order.filter(x => x.top && x.placeDec >= 1.3 && r.terms.frac >= 0.2).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
     // NBA: BetLab's chance (model blended 40/60 with the price) beats the price by 4%+, odds 1.50 to 3.50, one bet a game, up to 4 a day
     for (const { g, m } of (window.__nbaVal || []).filter(({ g, m }) => m.ok !== false && g.ts < Date.now() / 1000 + 20 * 3600 && m.edge >= 0.04 && m.odds >= 1.5 && m.odds <= 3.5).filter((x, i, a) => a.findIndex(y => y.g.id === x.g.id) === i).slice(0, MAX_NBA))
       out.push({ id: `${today}-b-${g.id}-${m.id}`, day: today, sport: 'basketball', ts: g.ts, league: 'NBA', match: `${g.away} @ ${g.home}`, bet: m.label, odds: +m.odds.toFixed(2), book: m.book, stake: STAKE, status: 'pending',
