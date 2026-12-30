@@ -208,7 +208,7 @@ if (needPick) {
       };
     };
     const winH = races.flatMap(r => r.order.filter(x => x.rating === 'A' && x.dec && x.dec <= MAX_WIN_ODDS).map(x => ({ r, x }))).sort((a, b) => b.x.edge - a.x.edge).slice(0, MAX_RACING);
-    const topH = races.flatMap(r => r.order.filter(x => x.top && x.placeDec >= 1.3 && r.terms.frac >= 0.2).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
+    const topH = races.flatMap(r => r.order.filter(x => x.top && x.placeDec >= 1.3 && r.terms.frac > 0.19 && r.terms.frac < 0.21).map(x => ({ r, x }))).sort((a, b) => b.x.placeValue - a.x.placeValue).slice(0, MAX_PLACE);
     // NBA: short prices (1.40 to 1.90) where BetLab's own model gives 60%+ and its blended chance beats the price; one a game, 2 a day
     for (const { g, m } of (window.__nbaVal || []).filter(({ g, m }) => m.ok !== false && g.ts < Date.now() / 1000 + 20 * 3600 && m.edge >= 0.01 && m.pm >= 0.6 && m.odds >= 1.4 && m.odds <= 1.9).filter((x, i, a) => a.findIndex(y => y.g.id === x.g.id) === i).slice(0, MAX_NBA))
       out.push({ id: `${today}-b-${g.id}-${m.id}`, day: today, sport: 'basketball', ts: g.ts, league: 'NBA', match: `${g.away} @ ${g.home}`, bet: m.label, odds: +m.odds.toFixed(2), book: m.book, stake: STAKE, status: 'pending',
