@@ -1,0 +1,20 @@
+{
+ "at": "2026-12-30T21:53:39.474Z",
+ "keySet": true,
+ "football": {
+  "ok": true,
+  "matches": 12,
+  "prices": 356,
+  "warming": false
+ },
+ "nba": {
+  "ok": true,
+  "matches": 6,
+  "prices": 36,
+  "warming": false
+ },
+ "racing": {
+  "ok": true,
+  "races": 2
+ }
+}
